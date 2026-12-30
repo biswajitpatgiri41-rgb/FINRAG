@@ -63,3 +63,15 @@ The first migration creates only FINRAG tables and its downgrade removes only
 those tables. Tests run against isolated, disposable SQLite databases; that
 does not verify PostgreSQL-only behavior or substitute for a live PostgreSQL
 integration test.
+
+`model_usage` stores provider/model identifiers, token counts, nullable cost,
+price currency and source/effective timestamp, latency, request/correlation
+IDs, workspace, and optional conversation linkage. Migration
+`9a6d2c1f4b83` adds pricing-provenance checks and a workspace-consistent
+conversation foreign key.
+
+Workspace usage aggregates are authorized by the application for OWNER/ADMIN
+roles. PostgreSQL row-level security and per-workspace database roles are not
+configured. Production role separation, TLS requirements, backup/restore
+drills, replication/failover, and migration execution against live PostgreSQL
+remain untested deployment work.

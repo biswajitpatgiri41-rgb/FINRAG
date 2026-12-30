@@ -349,7 +349,9 @@ class RetrievalService:
             document_title=(
                 document_title
                 if isinstance(document_title, str)
-                else filename if isinstance(filename, str) else "document"
+                else filename
+                if isinstance(filename, str)
+                else "document"
             ),
             document_version=document_version if isinstance(document_version, int) else 1,
             chunk_id=document.chunk_id,

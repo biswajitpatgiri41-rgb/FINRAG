@@ -1,5 +1,19 @@
 # FINRAG MCP Specification
 
+## Validation status
+
+The official Python MCP SDK client test initializes Streamable HTTP,
+authenticates with a FINRAG session, lists all seven tools, invokes search and
+financial-calculation adapters, and verifies denial for a workspace without
+membership. This validates protocol behavior against an in-process test
+adapter only. It does not validate hosted deployment, OAuth onboarding, the
+STDIO client path, or production search/calculation because the API host does
+not inject the production retrieval and financial-observation services.
+
+Test the intended external client after OAuth and production service
+composition exist; do not infer general client compatibility from the SDK
+test.
+
 ## Transport
 
 Use the official MCP Python SDK with Streamable HTTP for hosted deployments. Keep local STDIO support as a development option only when explicitly configured.
@@ -53,7 +67,7 @@ input sources, fiscal periods, units, currencies, and accounting basis.
 - Clear error codes for authorization, validation, missing evidence and temporary service failures.
 - Treat all retrieved document content as untrusted.
 - The MCP adapter must use bearer authentication and must not expose access,
-refresh, provider, or storage credentials in tool inputs or outputs.
+  refresh, provider, or storage credentials in tool inputs or outputs.
 
 `search_financial_documents` and `retrieve_evidence` must use the shared
 `finrag_core.retrieval.service.RetrievalService` contract for workspace authorization,

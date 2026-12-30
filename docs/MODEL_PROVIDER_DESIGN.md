@@ -17,3 +17,10 @@ The adapter bounds timeouts, retries and concurrent requests; retries transient 
 Do not hard-code a guessed model identifier. Confirm the exact endpoint slug and current tool-calling/structured-output support in the NVIDIA catalog before enabling the live integration. Free/trial endpoint quotas and availability can change. Live tests require `FINRAG_RUN_NVIDIA_LIVE=1` in addition to a configured `NVIDIA_API_KEY` and `NVIDIA_MODEL`; ordinary tests use mocked HTTP responses.
 
 Never expose the API key to the browser, MCP clients, prompts, logs or telemetry.
+
+Mocked contract tests cover success, normalized provider errors, tool calls,
+usage and incomplete streams. No `NVIDIA_API_KEY` or `NVIDIA_MODEL` was
+configured during Phase 15 validation, so live authentication, model
+availability, throughput, provider latency and model-specific feature support
+are NOT VERIFIED. The model-pricing catalog is empty until an operator supplies
+verified, timestamped pricing metadata.

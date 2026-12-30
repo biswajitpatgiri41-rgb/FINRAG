@@ -7,24 +7,23 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 ## 2. Runtime components
 
 1. **Web dashboard (`apps/web`)** — document management, research chat, citations, reports and integration settings.
-2. **API (`services/api`)** — authentication, tenant/workspace boundaries, sessions, chat orchestration endpoints and application APIs.
+2. **API (`services/api`)** — health/readiness, authentication, tenant/workspace boundaries, document, provider-health and usage APIs. It does not currently expose chat/research/report endpoints.
 3. **Model gateway (`packages/finrag_core/providers`)** — provider-neutral interface; the initial hosted adapter targets the NVIDIA OpenAI-compatible API. Model identifiers are configuration, not hard-coded assumptions.
 4. **Agent orchestration (`packages/finrag_core/agents`)** — bounded LangGraph workflows for planning, tool selection, evidence analysis and verification.
-5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations and citations.
+5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations, citations, and bounded orchestration services.
 6. **MCP server (`services/mcp`)** — authenticated Streamable HTTP tools exposing the same application services to external MCP clients. The dashboard should call internal services directly rather than call its own public MCP endpoint.
-7. **Worker (`services/worker`)** — asynchronous document parsing, embedding, indexing, evaluation and scheduled refresh jobs.
-8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; Redis for cache and queue coordination; private object/file storage for originals and derived artifacts.
+7. **Worker (`services/worker`)** — asynchronous document parsing, embedding and indexing. It currently polls database-backed jobs; scheduled evaluation/refresh and Redis-backed queue coordination are not wired.
+8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; private local file storage for originals and derived artifacts. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
 
-## 3. Request flow
+## 3. Target research flow and current boundary
 
-1. The authenticated dashboard sends a user message to the API.
-2. The API loads the authorized session context and calls the model gateway.
-3. The model may request an allow-listed research tool. The orchestration layer validates and executes that tool.
-4. Retrieval combines BM25 and dense vector candidates, fuses rankings and optionally reranks them.
-5. Financial calculations are performed by deterministic Python functions, not mental arithmetic by the LLM.
-6. Evidence objects retain document ID, version, page, section, chunk ID and extraction provenance.
-7. Verification checks citation references and evidence support before the response is returned.
-8. Messages, tool calls, usage metadata and artifacts are persisted against the session.
+The intended path is authenticated API request → authorized conversation context
+→ provider gateway and bounded tools → hybrid retrieval → deterministic
+financial calculations → evidence verification → persisted cited response.
+Shared-core components and the MCP adapter exist, but the API does not compose
+the research tool registry into a production chat endpoint. A complete
+document-to-answer request was not tested and must not be inferred from isolated
+unit or MCP protocol tests.
 
 ## 4. MCP boundary
 
@@ -55,6 +54,12 @@ MCP tools are thin adapters over application services. They must enforce identit
 - Use scoped MCP credentials, short-lived tokens where appropriate, rate limits and audit logs.
 - Restrict outbound network access for custom model endpoints to prevent SSRF.
 - Preserve provenance and page references through every transformation.
+- The default API rate limiter is process-local; multi-replica deployments need
+  a shared limiter. Database tenant checks are enforced by application services,
+  not PostgreSQL row-level security or per-tenant database roles.
+- Container tags are pinned by digest and CI actions by commit SHA. Production
+  secret management, network policy, TLS, backups and disaster recovery remain
+  deployment responsibilities and are not validated here.
 
 ## 7. Reliability and evaluation
 

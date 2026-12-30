@@ -17,10 +17,10 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 9 — Financial Intelligence Engine — TESTED
 - [x] Phase 10 — Agentic Reasoning and Orchestration — TESTED (SQLite; live NVIDIA, PostgreSQL, Qdrant, and durable checkpoint store NOT VERIFIED)
 - [x] Phase 11 — Evidence Verification and Security — TESTED (SQLite and mocked ASGI; live PostgreSQL, external providers, OCR quality sources NOT VERIFIED)
-- [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
-- [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (frontend lint, type-check, build, and format checks passed; live API integration NOT VERIFIED)
+- [x] Phase 12 — Streamable HTTP and STDIO MCP Server — BLOCKED (official SDK in-process client test passed; OAuth and production research-service composition remain unavailable)
+- [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (lint/type-check/format passed; standalone production build BLOCKED on Windows symlink permission; live API integration NOT VERIFIED)
 - [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
-- [ ] Phase 15 — Production Hardening and Operations — NOT_STARTED
+- [x] Phase 15 — Production Hardening and Operations — BLOCKED (local checks recorded; Python dependency audit and deployment/live-service checks unresolved)
 
 ## Phase 1 of 15 - Repository Audit and Engineering Foundation
 
@@ -851,6 +851,54 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 15 of 15 - Production Hardening and Operations
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phases 2-14.
-- **Planned scope:** Security/load hardening, deployment configuration, operational runbooks, service monitoring, backups and release validation.
+- **Status:** BLOCKED
+- **Scope:** Repository-wide release and security review, immutable dependency/container references, local container build definitions, documentation reconciliation, and final validation.
+- **Features completed:**
+  - Pinned GitHub Actions to verified full commit SHAs and reduced workflow permissions to `contents: read`.
+  - Replaced mutable PostgreSQL, Qdrant and Redis tags with verified versioned OCI digests. Added local-only health checks, restart policies, loopback bindings and `no-new-privileges`.
+  - Added non-root Python API/worker/MCP and Next.js standalone Docker build definitions and `.dockerignore`. These images and Compose services were not built or run because Docker is unavailable.
+  - Upgraded Next.js and `eslint-config-next` to 15.5.29, pnpm to 12.10.0, and pinned PostCSS/sharp overrides. Final pnpm audit reports no known vulnerabilities.
+  - Updated README, architecture, database, MCP, provider, security, roadmap and infrastructure documentation to distinguish implemented/local-tested behavior from live-service and production gaps.
+  - Added `FINAL_IMPLEMENTATION_REPORT.md` with findings, exact validation outcomes, unresolved blockers, and an explicit not-production-ready determination.
+- **Important files created or modified:**
+  - `.github/workflows/ci.yml`, `docker-compose.yml`, `.dockerignore`, `infra/docker/python.Dockerfile`, `apps/web/Dockerfile`, `apps/web/next.config.ts`.
+  - `package.json`, `apps/web/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`.
+  - `README.md`, `ARCHITECTURE.md`, `docs/DATABASE_DESIGN.md`, `docs/MCP_SPECIFICATION.md`, `docs/MODEL_PROVIDER_DESIGN.md`, `docs/SECURITY.md`, `docs/DEVELOPMENT_ROADMAP.md`, infrastructure READMEs, and this checkpoint.
+  - Formatting-only normalization in `docs/FINANCIAL_INTELLIGENCE.md`, `evaluation_reports/synthetic_golden_bm25.json`, and `packages/finrag_core/src/finrag_core/retrieval/service.py` to satisfy the repository format gate.
+- **Architecture decisions:**
+  - Compose remains explicitly local infrastructure, not an application deployment. Image references are immutable; production secrets, network policy, managed storage, TLS, backups and service topology remain operator responsibilities.
+  - CI dependency audits fail closed. No ignore/suppression was added for the outstanding Python advisory.
+  - Next standalone output is enabled for the Linux container image. The local Windows build could not create traced symlinks due `EPERM`; this is recorded as not passed rather than bypassed.
+- **Dependencies added or changed:**
+  - Next.js and `eslint-config-next` upgraded to 15.5.29; pnpm upgraded to 12.10.0.
+  - Workspace overrides pin PostCSS 8.5.35 and sharp 0.35.6.
+  - No Python dependency or `uv.lock` changes were made in Phase 15.
+- **Database migrations:** None added. Current migration head: `9a6d2c1f4b83`; SQLite migration upgrade/downgrade is covered by tests. PostgreSQL migration execution is NOT VERIFIED.
+- **Tests and validation executed:**
+  - `uv run pytest` — **136 passed, 1 skipped, 4 warnings in 26.72s**. The skip is the opt-in live-provider test; warnings are SQLite/Alembic expression-index reflection warnings.
+  - `uv lock --check` — passed; 233 packages resolved.
+  - `uv run ruff check .` — passed.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv run mypy services packages` — passed; no issues in 165 source files.
+  - `pnpm install --frozen-lockfile` — passed with pnpm 12.10.0.
+  - `pnpm format:check` — passed; Prettier and Ruff formatting checks passed (170 files already formatted).
+  - `pnpm lint` — passed.
+  - `pnpm typecheck` — passed.
+  - `pnpm audit --audit-level moderate` — passed; no known vulnerabilities found.
+  - `uv audit --locked` — FAILED as a release gate: Pillow 13.0.0 advisory `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` has no fix version; the audit also flags archived `langchain-community`.
+  - `pnpm build` — FAILED on this Windows host while Next.js standalone tracing attempted to create symlinks (`EPERM`). The optimized compile and route generation completed, but standalone output finalization failed; no successful production build is claimed.
+  - `git diff --check` — passed.
+- **Lint and type-check results:** Ruff, mypy, frontend ESLint, TypeScript and repository format checks passed as listed above. The frontend build is not a passing check.
+- **Build results:** Python and frontend static checks passed. Docker/Compose validation is NOT VERIFIED because Docker CLI is unavailable. The Next standalone production build is BLOCKED by Windows symlink permissions; Linux CI/container build remains unverified.
+- **Security issues discovered:**
+  - Two medium supply-chain findings (mutable infrastructure image tags and mutable GitHub Action tags) were remediated with verified digests and full action SHAs.
+  - The Python audit remains blocked by the upstream Pillow advisory with no available fix; do not waive silently. `langchain-community` is archived in the full optional dependency graph and needs evaluator dependency reassessment.
+  - Source credential scan found only synthetic credential strings in the redaction test; no `.env` file was present. A `NotImplementedError` match is a deliberate test stub, not a production implementation placeholder.
+  - No production penetration test, database least-privilege/RLS validation, distributed rate-limit test, parser resource-isolation test, or live OAuth/MCP client test was performed.
+- **Known limitations and unresolved bugs:**
+  - The API does not expose a production research/chat/report route or mount a production research tool registry. A complete document-to-cited-answer workflow and production tenant-isolation path cannot be tested.
+  - MCP uses revocable FINRAG session authentication, not OAuth; external client registration, consent and scoped OAuth credentials are absent.
+  - PostgreSQL, Qdrant, Redis, NVIDIA, SMTP, OCR/Docling, OTLP and production backups/recovery were not tested against live services.
+  - Docker builds/Compose could not be validated. Frontend interaction/E2E tests are not present. Windows could not finish Next standalone tracing.
+  - Python dependency audit fails closed on Pillow; full release/CI green status is not established.
+- **Next phase and prerequisites:** Phase 15 is the final planned phase; stop here. Do not release until the Pillow advisory is resolved or formally accepted, Python dependency audit passes, Linux standalone/container build and Compose are validated, production research/MCP services are composed, and live tenant-isolation and end-to-end workflows are verified.

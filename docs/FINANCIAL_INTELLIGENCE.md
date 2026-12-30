@@ -78,8 +78,7 @@ result = calculate_revenue_growth(
 assert result.value == Decimal("30")
 ```
 
-Margins use operating income, net profit, or EBITDA divided by revenue, times
-100. Current ratio and debt-to-equity use their named balance-sheet operands.
+Margins use operating income, net profit, or EBITDA divided by revenue, times 100. Current ratio and debt-to-equity use their named balance-sheet operands.
 ROE and ROA use the supplied net profit divided by the supplied fiscal-year-end
 equity/assets, times 100; the audit formula and source observations make that
 denominator choice explicit. These functions do not infer average balances.
