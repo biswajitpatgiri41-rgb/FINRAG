@@ -33,7 +33,7 @@ Docker is optional for the initial local development phase. Local PostgreSQL, Qd
 ```powershell
 Copy-Item .env.example .env
 uv sync --all-packages
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 Configure `NVIDIA_API_KEY` and `NVIDIA_MODEL` in `.env` before making live model calls. Never commit `.env` or expose the key in browser code.
@@ -54,10 +54,14 @@ uv run --package finrag-mcp python -m finrag_mcp
 ## Validation
 
 ```powershell
+uv lock --check
 uv run pytest
+uv run ruff check .
+python -m compileall -q services packages
 pnpm lint
 pnpm typecheck
 pnpm build
+pnpm format:check
 ```
 
-See `docs/ARCHITECTURE.md` and `docs/DEVELOPMENT_ROADMAP.md` before adding application features.
+See `ARCHITECTURE.md` and `docs/DEVELOPMENT_ROADMAP.md` before adding application features.

@@ -7,24 +7,22 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: FINRAG
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: uv sync --all-packages
+      - run: uv lock --check
+      - run: uv sync --all-packages --locked
       - run: uv run pytest
       - run: uv run ruff check .
+      - run: uv run ruff format --check services packages
+      - run: python -m compileall -q services packages
+      - run: uv run mypy services packages
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: FINRAG
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -34,8 +32,9 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: FINRAG/pnpm-lock.yaml
-      - run: pnpm install --no-frozen-lockfile
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prettier --check .
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build

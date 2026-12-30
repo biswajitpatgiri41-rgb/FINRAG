@@ -8,9 +8,19 @@
     "dev:mcp": "uv run --package finrag-mcp python -m finrag_mcp",
     "build": "pnpm --filter @finrag/web build",
     "lint": "pnpm --filter @finrag/web lint",
+    "lint:python": "uv run ruff check .",
     "typecheck": "pnpm --filter @finrag/web typecheck",
+    "format": "prettier --write . && uv run ruff format services packages",
+    "format:check": "prettier --check . && uv run ruff format --check services packages",
     "test:api": "uv run pytest services/api/tests",
     "test": "pnpm test:api"
   },
-  "packageManager": "pnpm@12.6.0"
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=24 <25",
+    "pnpm": ">=12 <13"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
 }
