@@ -902,3 +902,41 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Docker builds/Compose could not be validated. Frontend interaction/E2E tests are not present. Windows could not finish Next standalone tracing.
   - Python dependency audit fails closed on Pillow; full release/CI green status is not established.
 - **Next phase and prerequisites:** Phase 15 is the final planned phase; stop here. Do not release until the Pillow advisory is resolved or formally accepted, Python dependency audit passes, Linux standalone/container build and Compose are validated, production research/MCP services are composed, and live tenant-isolation and end-to-end workflows are verified.
+
+## Focused UI follow-up - Responsive Application Shell
+
+- **Status:** BLOCKED (lint, type-check, formatting, HTTP smoke test, and focused browser interactions passed; production build remains blocked by Windows symlink permissions).
+- **Scope:** Implement the three selected shell improvements without changing backend services or unrelated dashboard sections.
+- **Features completed:**
+  - Added an accessible desktop sidebar collapse toggle and a mobile navigation toggle. Mobile navigation retains all workspace and configuration destinations, including Settings and MCP integrations.
+  - Preserved workspace selection across shell route changes in session storage; active-route state continues to come from the existing route section.
+  - Shared NVIDIA provider health through `AppShell`; the dashboard consumes the same result rather than issuing a duplicate health request.
+  - Added topbar model status for checking, available, unavailable, and request-error states, with the backend-reported model name when returned.
+  - Added a skip-to-main-content link and a stable, focusable main target. Escape closes the mobile navigation and returns focus to its toggle.
+  - Added responsive shell styles using the existing palette and focus/reduced-motion conventions.
+- **Important files modified:**
+  - `apps/web/src/components/app-shell.tsx`
+  - `apps/web/src/components/dashboard/workspace-dashboard.tsx`
+  - `apps/web/src/styles/globals.css`
+  - `checkpoints.md`
+- **Architecture decisions:**
+  - `AppShell` owns one provider-health request and shares typed state with its dashboard consumer.
+  - Workspace ID alone is stored in `sessionStorage` to retain the selected workspace across route-level shell remounts; no credentials or provider secrets are stored.
+  - The mobile navigation is an inline disclosure, not a modal, so it does not trap focus or obscure the page.
+- **Dependencies:** None added or changed.
+- **Database migrations:** None.
+- **Tests and validation executed:**
+  - `pnpm lint` — passed.
+  - `pnpm typecheck` — passed.
+  - `pnpm format:check` — passed; Prettier and Ruff format checks passed.
+  - `pnpm build` — **failed during Next.js standalone tracing** because Windows denied symlink creation (`EPERM`). Compilation and static page generation completed, but standalone output finalization failed.
+  - Local dev-server HTTP smoke test — **200** for `/dashboard`; server-rendered HTML included the skip link and `main-content` target.
+  - Integrated browser interaction check — **passed**: at 390×844, opening mobile navigation exposed Settings and the workspace selector; Escape closed it. At 1280×900, collapsing the desktop sidebar measured 80px.
+  - Screenshot captured from the running app. The API was not running, so the page correctly displayed “Workspace unavailable” and “Status error”; authenticated workspace data and live provider status were not verified.
+- **Security and accessibility notes:**
+  - The topbar uses only the existing provider-health response and never exposes API credentials.
+  - Icon-only toggles have accessible names and state; the mobile disclosure is keyboard-operable and closes on Escape. The skip link becomes visible on focus.
+- **Known limitations and unresolved bugs:**
+  - Full viewport/overflow checks and authenticated workspace switching were not exercised. The browser check confirmed the listed disclosure and collapse behaviors only.
+  - Linux standalone build remains unverified; the local Windows standalone build limitation persists.
+- **Next phase and prerequisites:** No unrelated phase was started. Verify the standalone production build on Linux and exercise authenticated workspace switching/overflow against a running API.

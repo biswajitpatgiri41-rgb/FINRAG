@@ -7,36 +7,29 @@ import { useEffect, useState } from "react";
 import { useWorkspace } from "@/components/app-shell";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { UnavailablePanel } from "@/components/unavailable-panel";
-import { api, getErrorMessage, type DocumentRecord, type ProviderHealth } from "@/lib/api";
+import { api, getErrorMessage, type DocumentRecord } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
 export function WorkspaceDashboard() {
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, providerHealth, providerLoading, providerError } = useWorkspace();
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [totalDocuments, setTotalDocuments] = useState(0);
-  const [provider, setProvider] = useState<ProviderHealth | null>(null);
   const [documentsLoading, setDocumentsLoading] = useState(true);
-  const [providerLoading, setProviderLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState("");
-  const [providerError, setProviderError] = useState("");
 
   useEffect(() => {
     let active = true;
     setDocuments([]);
     setTotalDocuments(0);
-    setProvider(null);
     setDocumentsError("");
-    setProviderError("");
     if (!activeWorkspace) {
       setDocumentsLoading(false);
-      setProviderLoading(false);
       return () => {
         active = false;
       };
     }
 
     setDocumentsLoading(true);
-    setProviderLoading(true);
     void api.documents
       .list(activeWorkspace.id, 100)
       .then((response) => {
@@ -49,17 +42,6 @@ export function WorkspaceDashboard() {
       })
       .finally(() => {
         if (active) setDocumentsLoading(false);
-      });
-    void api.providers
-      .nvidiaHealth()
-      .then((health) => {
-        if (active) setProvider(health);
-      })
-      .catch((error: unknown) => {
-        if (active) setProviderError(getErrorMessage(error));
-      })
-      .finally(() => {
-        if (active) setProviderLoading(false);
       });
     return () => {
       active = false;
@@ -124,9 +106,15 @@ export function WorkspaceDashboard() {
         <div className="summary-stat">
           <span>Model gateway</span>
           <strong className="summary-stat__status">
-            {providerLoading ? "Checking" : provider?.healthy ? "Available" : "Unavailable"}
+            {providerLoading
+              ? "Checking"
+              : providerError
+                ? "Status error"
+                : providerHealth?.healthy
+                  ? "Available"
+                  : "Unavailable"}
           </strong>
-          <small>{provider?.model ?? "NVIDIA provider health"}</small>
+          <small>{providerHealth?.model ?? "NVIDIA provider health"}</small>
         </div>
         <div className="summary-stat">
           <span>Workspace role</span>
@@ -197,20 +185,24 @@ export function WorkspaceDashboard() {
               </p>
             ) : providerLoading ? (
               <p className="muted-row">Checking the configured provider…</p>
-            ) : provider ? (
+            ) : providerHealth ? (
               <div className="provider-health">
                 <div>
                   <span className="provider-health__label">NVIDIA</span>
-                  <StatusBadge value={provider.healthy ? "healthy" : "unhealthy"} />
+                  <StatusBadge value={providerHealth.healthy ? "healthy" : "unhealthy"} />
                 </div>
-                <p>{provider.model ?? "No model identifier returned"}</p>
+                <p>{providerHealth.model ?? "No model identifier returned"}</p>
                 <small>
-                  {provider.configured
-                    ? `Checked ${formatDate(provider.checked_at)}`
+                  {providerHealth.configured
+                    ? `Checked ${formatDate(providerHealth.checked_at)}`
                     : "Provider credentials are not configured on the server."}
                 </small>
               </div>
-            ) : null}
+            ) : (
+              <p className="muted-row" role="status">
+                No provider status was returned.
+              </p>
+            )}
             <Link className="text-link" href="/settings?tab=models">
               Model settings <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
