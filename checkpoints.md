@@ -692,9 +692,44 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 12 of 15 - Streamable HTTP and STDIO MCP Server
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Shared core evidence, guardrails and authorization services; official MCP SDK compatibility.
-- **Planned scope:** Authenticated remote HTTP transport, local STDIO testing and typed MCP tools.
+- **Status:** BLOCKED
+- **Scope:** Official FastMCP adapters, authenticated Streamable HTTP, local STDIO entry point and workspace-authorized tool calls.
+- **Features completed:**
+  - Added strict Pydantic request schemas for all seven requested MCP tools and a bounded structured response envelope.
+  - Registered `search_financial_documents`, `retrieve_evidence`, `calculate_financial_metrics`, `compare_companies`, `generate_research_report`, `verify_citations`, and `get_document_metadata`.
+  - Routed research tools through the existing `ResearchToolRegistry`; document metadata uses the shared `DocumentService`.
+  - Enforced active FINRAG access-session bearer authentication over HTTP, workspace membership, role-based report permission, conversation authorization, audit events, query PII redaction, and a 100 KB response cap.
+  - Added `/mcp` Streamable HTTP mounting, unauthenticated liveness at `/mcp/health`, SDK lifespan handling, and a guarded local STDIO entry point with an explicitly configured local user.
+  - Added an official MCP client integration test for initialization, authentication, tool discovery, search, deterministic-tool dispatch, and denial for a nonmember workspace.
+- **Important files created or modified:**
+  - `services/mcp/finrag_mcp/server.py`, `services/mcp/finrag_mcp/schemas/__init__.py`, `services/mcp/finrag_mcp/__main__.py`, `services/mcp/tests/test_server.py`.
+  - `services/api/finrag_api/main.py`, `services/api/pyproject.toml`, `services/mcp/pyproject.toml`, `uv.lock`.
+  - `packages/finrag_core/src/finrag_core/agents/conversations.py`, `docs/MCP_SPECIFICATION.md`.
+- **Architecture decisions:**
+  - MCP is an adapter only; shared core tools and document services remain the source of business logic and authorization.
+  - HTTP accepts the existing short-lived, revocable FINRAG user-session bearer token. STDIO requires an explicitly set `FINRAG_MCP_LOCAL_USER_ID`; workspace access is still checked.
+  - No OAuth authorization server, client-consent flow, protected-resource metadata, or configurable per-tool token scopes exist in the scaffold. The implementation is not represented as OAuth-compliant; workspace roles are enforced instead.
+  - Service dependencies are explicit. If the host has not supplied the research registry, research tool calls return `research_services_unavailable` rather than simulated results.
+- **Dependencies:** Added `finrag-mcp` as an API workspace dependency; the official MCP SDK was already declared by the MCP service. `uv.lock` was refreshed; no new external package was introduced.
+- **Database migrations:** None.
+- **Tests created and executed:**
+  - `uv run pytest services/mcp/tests/test_server.py -q` — **2 passed**.
+  - `uv run pytest` — **126 passed, 1 skipped, 4 warnings**. The skip is the opt-in live NVIDIA provider test; the warnings are the existing SQLite/Alembic expression-index reflection warnings.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run mypy .` — passed; no issues in 155 source files.
+  - Changed MCP/API/core Python files were Ruff-formatted. Repository-wide `ruff format --check .` still reports three pre-existing formatting differences in `docs/FINANCIAL_INTELLIGENCE.md`, `packages/finrag_core/src/finrag_core/retrieval/service.py`, and `scripts/benchmark_models.py`; these unrelated files were not reformatted.
+- **Build results:**
+  - `uv lock --check` — passed; 225 packages resolved.
+  - `uv run python -m compileall -q services packages` — passed.
+  - No frontend files changed; frontend lint, type-check, and build were not run.
+- **Security issues and limitations:**
+  - External-client OAuth onboarding and scoped credentials remain unimplemented; the existing FINRAG access token is a user session token, not an OAuth access token.
+  - The API lifespan wires authentication, database, and document metadata services, but does not construct a production retrieval registry or normalized financial-observation loader. Search/retrieval/calculation/report tools therefore require deployment composition to inject the real registry.
+  - Verified MCP protocol compatibility only with the official Python SDK client in the test suite. No external MCP client, live PostgreSQL, Qdrant, or STDIO client integration was exercised.
+- **Next phase and prerequisites:**
+  - Phase 13 — Dashboard Workspace and Research UI remains NOT_STARTED.
+  - Before describing Phase 12 as complete for external production clients, add an OAuth authorization/resource-server flow with client consent and scoped credentials, then wire production retrieval and financial-observation services and test against the intended external client.
 
 ## Phase 13 of 15 - Dashboard Workspace and Research UI
 

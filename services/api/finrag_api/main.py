@@ -13,6 +13,7 @@ from finrag_core.documents.storage import LocalDocumentStorage
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
 from finrag_core.providers.nvidia import NvidiaChatProvider, NvidiaProviderConfig
 from finrag_core.providers.registry import ProviderRegistry
+from finrag_mcp.server import MCPRuntime, create_mcp_http_app
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
@@ -25,6 +26,8 @@ from finrag_api.core.middleware import (
     RequestRateLimitMiddleware,
     SecretRedactionAndAuditMiddleware,
 )
+
+mcp_runtime = MCPRuntime()
 
 
 class HealthResponse(BaseModel):
@@ -73,8 +76,13 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.authentication_service = authentication_service
         application.state.provider_registry = provider_registry
         application.state.document_service = document_service
+        application.state.mcp_runtime = mcp_runtime
+        mcp_runtime.database = database
+        mcp_runtime.authentication = authentication_service
+        mcp_runtime.document_service = document_service
         application.state.document_job_lifecycle = DocumentJobLifecycle()
-        yield
+        async with mcp_http_app.router.lifespan_context(mcp_http_app):
+            yield
     finally:
         try:
             await provider_registry.aclose()
@@ -87,6 +95,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 application.state.authentication_service = None
                 application.state.provider_registry = None
                 application.state.document_service = None
+                application.state.mcp_runtime = None
+                mcp_runtime.database = None
+                mcp_runtime.authentication = None
+                mcp_runtime.document_service = None
                 application.state.document_job_lifecycle = None
 
 
@@ -146,3 +158,7 @@ async def ready(request: Request) -> ReadinessResponse:
             detail="Database is unavailable",
         ) from None
     return ReadinessResponse(status="ready", service="finrag-api")
+
+
+mcp_http_app = create_mcp_http_app(mcp_runtime)
+app.mount("/", mcp_http_app, name="mcp")

@@ -9,6 +9,9 @@ dependencies = [
   "finrag-core"
 ]
 
+[project.scripts]
+finrag-mcp = "finrag_mcp.__main__:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finrag_core.agents.schemas import ToolExecutionRecord
 from finrag_core.authentication.schemas import WorkspaceRole
 from finrag_core.authentication.workspaces import (
     InsufficientWorkspaceRoleError,
@@ -182,6 +183,39 @@ class ResearchConversationStore:
                 )
             messages.append(ProviderMessage.model_validate(raw_message))
         return messages
+
+    async def restore_tool_history(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: UUID,
+        workspace_id: UUID,
+        conversation_id: UUID,
+        history_limit: int = 100,
+    ) -> list[ToolExecutionRecord]:
+        if not 1 <= history_limit <= 500:
+            raise ValueError("history_limit must be between 1 and 500")
+        await self.authorize_conversation(
+            session,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+        )
+        rows = await session.scalars(
+            select(ToolExecution)
+            .where(
+                ToolExecution.workspace_id == workspace_id,
+                ToolExecution.conversation_session_id == conversation_id,
+            )
+            .order_by(ToolExecution.created_at.asc(), ToolExecution.id.asc())
+            .limit(history_limit)
+        )
+        records: list[ToolExecutionRecord] = []
+        for row in rows:
+            if row.result_json is None:
+                continue
+            records.append(ToolExecutionRecord.model_validate(row.result_json))
+        return records
 
     async def persist_assistant_tool_calls(
         self,

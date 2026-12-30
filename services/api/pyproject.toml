@@ -13,6 +13,7 @@ dependencies = [
   "alembic>=1.14",
   "httpx>=0.28",
   "finrag-core[agents]",
+  "finrag-mcp",
   "argon2-cffi>=23.1",
   "email-validator>=2.2",
   "python-multipart>=0.0.20",
@@ -27,6 +28,7 @@ packages = ["finrag_api"]
 
 [tool.uv.sources]
 finrag-core = { workspace = true }
+finrag-mcp = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
