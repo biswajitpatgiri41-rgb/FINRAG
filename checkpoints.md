@@ -10,17 +10,17 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 2 — Database and Persistence Foundation — IMPLEMENTED (PostgreSQL NOT VERIFIED)
 - [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
 - [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
-- [ ] Phase 5 — Tenant-Authorized API Persistence Integration — NOT_STARTED
-- [ ] Phase 6 — Document Upload and Secure Storage — NOT_STARTED
-- [ ] Phase 7 — PDF and Table Provenance Pipeline — NOT_STARTED
-- [ ] Phase 8 — Embeddings and Qdrant Indexing — NOT_STARTED
-- [ ] Phase 9 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
-- [ ] Phase 10 — LangGraph Research Orchestration — NOT_STARTED
-- [ ] Phase 11 — Evidence, Citations and Verification — NOT_STARTED
-- [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
-- [ ] Phase 13 — Dashboard Workspace and Research UI — NOT_STARTED
-- [ ] Phase 14 — Evaluation, Observability and Cost Tracking — NOT_STARTED
-- [ ] Phase 15 — Hardening and Production Deployment — NOT_STARTED
+- [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
+- [ ] Phase 6 — PDF and Table Provenance Pipeline — NOT_STARTED
+- [ ] Phase 7 — Embeddings and Qdrant Indexing — NOT_STARTED
+- [ ] Phase 8 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
+- [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
+- [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
+- [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
+- [ ] Phase 12 — Dashboard Workspace and Research UI — NOT_STARTED
+- [ ] Phase 13 — Evaluation, Observability and Cost Tracking — NOT_STARTED
+- [ ] Phase 14 — Security and Reliability Hardening — NOT_STARTED
+- [ ] Phase 15 — Production Deployment and Operations — NOT_STARTED
 
 ## Phase 1 of 15 - Repository Audit and Engineering Foundation
 
@@ -275,71 +275,124 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - No chat/research API, LangGraph orchestration, MCP integration, token-cost persistence, or provider usage database writes were added; these belong to later phases.
   - Pytest retains one existing Starlette `httpx` deprecation warning and two existing SQLite/Alembic expression-index reflection warnings; the suite passes.
 - **Next phase and prerequisites:**
-  - Phase 5 — Tenant-Authorized API Persistence Integration.
-  - Phases 2-3 repositories and authenticated principal/workspace authorization services are available; Phase 5 must keep provider and research operations scoped to backend-authorized workspaces.
+  - Phase 5 — Document Upload and Secure Storage.
+  - Phases 2-3 repositories and authenticated principal/workspace authorization services are available; upload and storage operations must remain scoped to backend-authorized workspaces.
 
-## Phase 5 of 15 - Tenant-Authorized API Persistence Integration
+## Phase 5 of 15 - Document Upload and Secure Storage
+
+- **Status:** TESTED (SQLite; live PostgreSQL and worker execution NOT VERIFIED)
+- **Scope:** Implement authenticated workspace-scoped upload, private storage, document metadata/version/job records, lifecycle APIs, retention, and retries. Parsing and indexing remain in later phases.
+- **Features completed:**
+  - Added content/MIME/size validation for PDF, CSV, XLSX, DOCX, TXT, and Markdown; filenames are reduced to safe basenames, OOXML packages are bounded and path-checked, and file contents are SHA-256 verified before and after storage.
+  - Added a private local filesystem storage adapter that streams to exclusive temporary files and atomically publishes generated UUID keys; no user-controlled filesystem path is used.
+  - Added an authenticated API for workspace-scoped upload, listing, details/status, version history, soft deletion, and retry. Mutating requests use same-origin and authenticated CSRF checks.
+  - Added workspace quota checks serialized by a PostgreSQL workspace-row lock, checksum duplicate rejection, hashed idempotency keys, upload audit events, queued processing jobs, typed statuses/failure codes, retry transitions, and configurable retention purge.
+  - Added an ASGI multipart request-body ceiling and safe HTTP error mapping. Uploaded files are not returned or served from arbitrary filesystem paths.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/documents/` (validation, storage, statuses, service, job lifecycle, errors)
+  - `packages/finrag_core/src/finrag_core/persistence/models/documents.py`
+  - `packages/finrag_core/src/finrag_core/persistence/repositories.py`
+  - `packages/finrag_core/src/finrag_core/schemas/documents.py`
+  - `services/api/finrag_api/api/v1/documents.py`, `core/config.py`, `core/dependencies.py`, `core/middleware.py`, `main.py`
+  - `services/api/migrations/versions/2c82f4479bd0_add_document_upload_idempotency.py`
+  - `services/api/tests/test_documents.py`, `services/api/tests/test_persistence.py`
+  - `.env.example`, `README.md`, `ARCHITECTURE.md`, `docs/DOCUMENT_UPLOAD.md`, `checkpoints.md`, `services/api/pyproject.toml`, `uv.lock`
+- **Architecture decisions taken:**
+  - The API delegates persistence, validation, authorization, idempotency, quota, storage orchestration, and processing state to reusable `finrag_core` services; routes remain thin typed adapters.
+  - Storage keys derive from generated version UUIDs. The optional idempotency key is stored only as a SHA-256 digest; identical retries return the existing document, while conflicting content receives HTTP 409.
+  - Database metadata/job/audit records commit only after the stored byte count and hash match the validated upload. Failed DB writes attempt to remove the staged object.
+  - Delete is a soft-delete with a configured retention window; quota remains occupied until retention purge.
+  - Job lifecycle support does not claim extraction success. The existing worker process is still a scaffold and queued jobs remain queued until worker implementation.
+- **Dependencies added or changed:**
+  - Added direct API dependency `python-multipart>=0.0.20`; refreshed `uv.lock`.
+  - Added no other runtime or development dependencies.
+- **Database migrations added:**
+  - `2c82f4479bd0_add_document_upload_idempotency.py` normalizes existing document status values, adds the allowed-state check, persists hashed idempotency keys, and adds workspace-scoped idempotency/checksum indexes.
+  - SQLite migration upgrade, Alembic schema check, and full downgrade were executed against a disposable test database. Live PostgreSQL migration execution is NOT VERIFIED.
+- **Tests created and executed:**
+  - Focused document/persistence command: `uv run --all-packages pytest services/api/tests/test_documents.py services/api/tests/test_persistence.py` — **20 passed, 4 warnings**.
+  - Full Python suite: `uv run --all-packages pytest` — **48 passed, 1 skipped, 5 warnings**.
+  - Covered each supported format, MIME spoofing, oversize files, path traversal sanitization, OOXML archive paths, storage key validation/checksum/deletion, staged-object cleanup on checksum mismatch, chunked request-size rejection, API authentication/CSRF/workspace isolation/viewer denial, idempotent replay/conflict, duplicate rejection, quota, failure/retry/success states, retention purge, migration upgrade/downgrade, and rollback.
+  - The single skip is the opt-in live NVIDIA integration test. Warnings are the existing Starlette/httpx deprecation and SQLite/Alembic expression-index reflection warnings; tests pass.
+- **Lint and type-check results:**
+  - `uv lock --check`: passed; 231 packages resolved.
+  - `uv run --all-packages ruff check .`: passed.
+  - `uv run --all-packages python -m compileall -q services packages`: passed.
+  - `uv run --all-packages mypy services packages`: passed; no issues in 126 source files.
+  - `pnpm lint`: passed.
+  - `pnpm typecheck`: passed.
+  - `pnpm format:check`: passed; Prettier and Ruff formatting checks passed.
+- **Build results:**
+  - No frontend source changed; `pnpm build` is not required for this phase.
+- **Security issues discovered:**
+  - No plaintext credentials or user-controlled storage paths were added. Idempotency keys are hashed, upload content is not returned, and error responses omit raw provider/OS details.
+  - Tenant access and role checks run in the core service on every operation; viewer upload is rejected. CSRF is enforced for upload/delete/retry.
+  - ZIP entry paths, encrypted files, entry count, expansion size, content signatures, MIME, UTF-8, and configured size limits are validated before persistence.
+- **Known limitations and unresolved bugs:**
+  - PostgreSQL row-lock behavior and migration execution are NOT VERIFIED because no live PostgreSQL service was available.
+  - The repository worker has no queue consumer or parser/indexer yet. Jobs are durably queued and can be retried, but remain queued until the later processing phase; uploads are never falsely marked READY.
+  - No object-storage adapter implementation, malware scanner, OCR, document parsing, or frontend upload UI is included in this phase.
+  - Local tests use disposable SQLite only and do not certify PostgreSQL concurrency behavior.
+- **Next phase and prerequisites:**
+  - Phase 6 — PDF and Table Provenance Pipeline.
+  - Prerequisites: Phase 5 document/version/job records and private storage; implement parsing/indexing in the worker without moving large-document work into API requests.
+
+## Phase 6 of 15 - PDF and Table Provenance Pipeline
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phases 2-3 repositories, authenticated principal, and authorization policy.
-- **Planned scope:** Connect protected document, conversation, provider, and research routes to shared core repositories/services with workspace-level authorization.
-
-## Phase 6 of 15 - Document Upload and Secure Storage
-
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 5 tenant-authorized document APIs and persistence.
-- **Planned scope:** Upload validation, private storage, document/version records and untrusted-file handling.
-
-## Phase 7 of 15 - PDF and Table Provenance Pipeline
-
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 6 document records and private storage.
+- **Prerequisites:** Phase 5 document records, queued jobs, and private storage.
 - **Planned scope:** PyMuPDF/Docling extraction, OCR fallback, page/table provenance and normalized chunks.
 
-## Phase 8 of 15 - Embeddings and Qdrant Indexing
+## Phase 7 of 15 - Embeddings and Qdrant Indexing
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 7 chunk schemas and provenance.
+- **Prerequisites:** Phase 6 chunk schemas and provenance.
 - **Planned scope:** Embedding providers, stable chunk IDs, Qdrant indexing and workspace/document metadata filters.
 
-## Phase 9 of 15 - BM25 Hybrid Retrieval and Reranking
+## Phase 8 of 15 - BM25 Hybrid Retrieval and Reranking
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 8 vector indexing.
+- **Prerequisites:** Phase 7 vector indexing.
 - **Planned scope:** BM25, rank fusion, cross-encoder reranking and retrieval metrics.
 
-## Phase 10 of 15 - LangGraph Research Orchestration
+## Phase 9 of 15 - LangGraph Research Orchestration
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 4 provider contracts and shared core services from Phases 7-9.
+- **Prerequisites:** Phase 4 provider contracts and shared core services from Phases 6-8.
 - **Planned scope:** Typed state, bounded workflows, strict tools and deterministic financial calculations.
 
-## Phase 11 of 15 - Evidence, Citations and Verification
+## Phase 10 of 15 - Evidence, Citations and Verification
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 10 orchestration and Phase 7 provenance pipeline.
+- **Prerequisites:** Phase 9 orchestration and Phase 6 provenance pipeline.
 - **Planned scope:** Citation correctness, evidence verification and source-grounded answer constraints.
 
-## Phase 12 of 15 - Streamable HTTP and STDIO MCP Server
+## Phase 11 of 15 - Streamable HTTP and STDIO MCP Server
 
 - **Status:** NOT_STARTED
 - **Prerequisites:** Shared core services, Phase 3 authorization, and MCP 1.x compatibility.
 - **Planned scope:** Authenticated remote HTTP transport, local STDIO testing and typed MCP tools.
 
-## Phase 13 of 15 - Dashboard Workspace and Research UI
+## Phase 12 of 15 - Dashboard Workspace and Research UI
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phases 3, 5-12 and stable frontend API contracts.
+- **Prerequisites:** Phases 3-11 and stable frontend API contracts.
 - **Planned scope:** Login/workspace shell, upload/status UI, research chat, source viewer, history and inline citations.
 
-## Phase 14 of 15 - Evaluation, Observability and Cost Tracking
+## Phase 13 of 15 - Evaluation, Observability and Cost Tracking
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Retrieval and research implementations from Phases 7-11.
+- **Prerequisites:** Retrieval and research implementations from Phases 6-10.
 - **Planned scope:** RAGAS, Recall@K/MRR/faithfulness/citation metrics, latency percentiles, usage and cost reporting.
 
-## Phase 15 of 15 - Hardening and Production Deployment
+## Phase 14 of 15 - Security and Reliability Hardening
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phases 2-14.
-- **Planned scope:** Guardrails, load/reliability tests, security review, deployment configuration and production readiness.
+- **Prerequisites:** Phases 2-13.
+- **Planned scope:** Guardrails, load/reliability tests, security review, and production-readiness checks.
+
+## Phase 15 of 15 - Production Deployment and Operations
+
+- **Status:** NOT_STARTED
+- **Prerequisites:** Phase 14 security/reliability gates.
+- **Planned scope:** Deployment configuration, operational runbooks, service monitoring, backups, and release validation.

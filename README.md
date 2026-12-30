@@ -4,7 +4,11 @@ FINRAG is a financial research intelligence platform. It combines document inges
 
 ## Current status
 
-This repository is an initial project scaffold. The application services and integrations are not yet implemented or production-ready.
+The repository includes the persistence, authentication, and NVIDIA gateway
+foundations plus authenticated document upload, private local storage, and
+workspace-scoped document APIs. Document parsing/indexing workers, research
+workflows, MCP tools, and the dashboard are not yet implemented or
+production-ready.
 
 ## Repository layout
 
@@ -65,3 +69,5 @@ pnpm format:check
 ```
 
 See `ARCHITECTURE.md` and `docs/DEVELOPMENT_ROADMAP.md` before adding application features.
+Document upload routes, limits, retention, and the current worker boundary are
+described in `docs/DOCUMENT_UPLOAD.md`.

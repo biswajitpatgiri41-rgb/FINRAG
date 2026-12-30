@@ -1,0 +1,107 @@
+"""Persistent document-processing job state transitions for trusted workers."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finrag_core.documents.errors import (
+    DocumentIntegrityError,
+    DocumentNotFoundError,
+    InvalidDocumentStateError,
+)
+from finrag_core.documents.status import (
+    DocumentStatus,
+    ProcessingFailureCode,
+    ProcessingJobStatus,
+)
+from finrag_core.persistence.models import Document, DocumentProcessingJob, DocumentVersion
+
+
+class DocumentJobLifecycle:
+    async def _load_locked(
+        self,
+        session: AsyncSession,
+        job_id: UUID,
+    ) -> tuple[DocumentProcessingJob, DocumentVersion, Document]:
+        job = await session.scalar(
+            select(DocumentProcessingJob)
+            .where(DocumentProcessingJob.id == job_id)
+            .with_for_update()
+        )
+        if job is None:
+            raise DocumentNotFoundError("Processing job not found")
+        version = await session.scalar(
+            select(DocumentVersion)
+            .where(
+                DocumentVersion.workspace_id == job.workspace_id,
+                DocumentVersion.id == job.document_version_id,
+            )
+            .with_for_update()
+        )
+        if version is None:
+            raise DocumentIntegrityError("Processing job has no document version")
+        document = await session.scalar(
+            select(Document)
+            .where(
+                Document.workspace_id == job.workspace_id,
+                Document.id == version.document_id,
+            )
+            .with_for_update()
+        )
+        if document is None:
+            raise DocumentIntegrityError("Processing job has no document")
+        if document.deleted_at is not None:
+            raise InvalidDocumentStateError("Deleted documents cannot be processed")
+        return job, version, document
+
+    async def start(self, session: AsyncSession, job_id: UUID) -> None:
+        job, _, document = await self._load_locked(session, job_id)
+        if (
+            job.status != ProcessingJobStatus.QUEUED.value
+            or document.status != DocumentStatus.QUEUED.value
+        ):
+            raise InvalidDocumentStateError("Processing job is not queued")
+        job.status = ProcessingJobStatus.RUNNING.value
+        job.attempt_count += 1
+        document.status = DocumentStatus.PROCESSING.value
+        await session.commit()
+
+    async def mark_indexing(self, session: AsyncSession, job_id: UUID) -> None:
+        job, _, document = await self._load_locked(session, job_id)
+        if (
+            job.status != ProcessingJobStatus.RUNNING.value
+            or document.status != DocumentStatus.PROCESSING.value
+        ):
+            raise InvalidDocumentStateError("Document is not in the processing state")
+        document.status = DocumentStatus.INDEXING.value
+        await session.commit()
+
+    async def mark_ready(self, session: AsyncSession, job_id: UUID) -> None:
+        job, _, document = await self._load_locked(session, job_id)
+        if (
+            job.status != ProcessingJobStatus.RUNNING.value
+            or document.status != DocumentStatus.INDEXING.value
+        ):
+            raise InvalidDocumentStateError("Document is not in the indexing state")
+        job.status = ProcessingJobStatus.SUCCEEDED.value
+        job.error_code = None
+        document.status = DocumentStatus.READY.value
+        await session.commit()
+
+    async def mark_failed(
+        self,
+        session: AsyncSession,
+        job_id: UUID,
+        failure: ProcessingFailureCode,
+    ) -> None:
+        job, _, document = await self._load_locked(session, job_id)
+        if job.status != ProcessingJobStatus.RUNNING.value or document.status not in {
+            DocumentStatus.PROCESSING.value,
+            DocumentStatus.INDEXING.value,
+        }:
+            raise InvalidDocumentStateError("Only active processing jobs can fail")
+        job.status = ProcessingJobStatus.FAILED.value
+        job.error_code = failure.value
+        document.status = DocumentStatus.FAILED.value
+        await session.commit()

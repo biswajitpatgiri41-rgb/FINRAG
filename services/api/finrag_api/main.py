@@ -7,6 +7,9 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from finrag_core.authentication.service import AuthenticationService
+from finrag_core.documents.jobs import DocumentJobLifecycle
+from finrag_core.documents.service import DocumentService
+from finrag_core.documents.storage import LocalDocumentStorage
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
 from finrag_core.providers.nvidia import NvidiaChatProvider, NvidiaProviderConfig
 from finrag_core.providers.registry import ProviderRegistry
@@ -14,8 +17,10 @@ from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
 from finrag_api.api.v1.auth import router as auth_router
+from finrag_api.api.v1.documents import router as documents_router
 from finrag_api.api.v1.providers import router as providers_router
 from finrag_api.core.config import get_settings
+from finrag_api.core.middleware import DocumentUploadBodyLimitMiddleware
 
 
 class HealthResponse(BaseModel):
@@ -33,7 +38,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     database: Database | None = None
     provider_registry = ProviderRegistry()
+    document_service: DocumentService | None = None
     try:
+        max_upload_bytes = settings.max_upload_mb * 1024 * 1024
+        document_service = DocumentService(
+            LocalDocumentStorage(settings.data_dir / "documents"),
+            max_file_size_bytes=max_upload_bytes,
+            workspace_quota_bytes=settings.workspace_storage_quota_mb * 1024 * 1024,
+            retention_days=settings.document_retention_days,
+        )
         if any(
             value is not None
             for value in (
@@ -55,6 +68,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.database = database
         application.state.authentication_service = authentication_service
         application.state.provider_registry = provider_registry
+        application.state.document_service = document_service
+        application.state.document_job_lifecycle = DocumentJobLifecycle()
         yield
     finally:
         try:
@@ -67,17 +82,24 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 application.state.database = None
                 application.state.authentication_service = None
                 application.state.provider_registry = None
+                application.state.document_service = None
+                application.state.document_job_lifecycle = None
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    DocumentUploadBodyLimitMiddleware,
+    max_body_bytes=get_settings().max_upload_mb * 1024 * 1024 + 2 * 1024 * 1024,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().web_origin.rstrip("/")],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
 )
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(documents_router, prefix="/api/v1")
 app.include_router(providers_router, prefix="/api/v1")
 
 

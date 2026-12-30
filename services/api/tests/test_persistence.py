@@ -221,6 +221,15 @@ def test_alembic_upgrade_and_downgrade_are_reversible(
     assert "users" in upgraded_tables
     assert "document_chunks" in upgraded_tables
     assert "financial_observations" in upgraded_tables
+    document_version_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(document_versions)")
+    }
+    assert "idempotency_key_hash" in document_version_columns
+    document_schema = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'"
+    ).fetchone()
+    assert document_schema is not None
+    assert "ck_documents_status" in document_schema[0]
 
     command.downgrade(config, "base")
     with sqlite3.connect(database_path) as connection:

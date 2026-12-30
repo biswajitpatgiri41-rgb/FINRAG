@@ -13,6 +13,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from finrag_core.documents.status import DocumentStatus
+
 from .base import Base, JSONDocument, SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
 from .identity import User
 
@@ -22,6 +24,10 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "id", name="uq_documents_workspace_id"),
         UniqueConstraint("workspace_id", "storage_key", name="uq_documents_workspace_storage"),
+        CheckConstraint(
+            "status IN ('UPLOADED', 'VALIDATING', 'QUEUED', 'PROCESSING', 'INDEXING', 'READY', 'FAILED')",
+            name="ck_documents_status",
+        ),
         Index("ix_documents_workspace_status", "workspace_id", "status"),
     )
 
@@ -34,7 +40,9 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     original_filename: Mapped[str] = mapped_column(String(500), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(1024), nullable=False)
     media_type: Mapped[str] = mapped_column(String(200), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="uploaded")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=DocumentStatus.UPLOADED.value
+    )
     metadata_json: Mapped[dict[str, object]] = mapped_column(
         JSONDocument, nullable=False, default=dict
     )
@@ -59,6 +67,13 @@ class DocumentVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         UniqueConstraint("document_id", "version_number", name="uq_document_versions_number"),
         UniqueConstraint("workspace_id", "id", name="uq_document_versions_workspace_id"),
+        Index(
+            "uq_document_versions_workspace_idempotency",
+            "workspace_id",
+            "idempotency_key_hash",
+            unique=True,
+        ),
+        Index("ix_document_versions_workspace_checksum", "workspace_id", "content_hash"),
         CheckConstraint("version_number >= 1", name="ck_document_versions_positive_version"),
         CheckConstraint("byte_size >= 0", name="ck_document_versions_nonnegative_size"),
     )
@@ -70,6 +85,7 @@ class DocumentVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    idempotency_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     parser_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     document: Mapped[Document] = relationship(back_populates="versions", foreign_keys=[document_id])

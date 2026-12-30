@@ -11,6 +11,7 @@ from finrag_core.authentication.service import (
     AuthenticatedPrincipal,
     AuthenticationService,
 )
+from finrag_core.documents.service import DocumentService
 from finrag_core.persistence.database import Database
 from finrag_core.providers.registry import ProviderRegistry
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +57,16 @@ def get_provider_registry(request: Request) -> ProviderRegistry:
     return registry
 
 
+def get_document_service(request: Request) -> DocumentService:
+    service = getattr(request.app.state, "document_service", None)
+    if not isinstance(service, DocumentService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document storage is unavailable",
+        )
+    return service
+
+
 async def get_current_principal(
     request: Request,
     session: AsyncSession = Depends(get_db_session),
@@ -82,3 +93,24 @@ def require_same_origin(request: Request) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Request origin is not allowed",
         )
+
+
+def require_authenticated_csrf(
+    request: Request,
+    principal: AuthenticatedPrincipal,
+    auth_service: AuthenticationService,
+) -> str:
+    require_same_origin(request)
+    cookie_token = request.cookies.get("finrag_csrf")
+    header_token = request.headers.get("X-CSRF-Token")
+    if (
+        not cookie_token
+        or not header_token
+        or not compare_digest(cookie_token, header_token)
+        or not auth_service.verify_csrf(principal.session, header_token)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF validation failed",
+        )
+    return header_token

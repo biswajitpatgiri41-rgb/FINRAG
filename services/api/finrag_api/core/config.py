@@ -1,5 +1,7 @@
 """Validated application settings. Secret values must never be logged or returned."""
 
+from pathlib import Path
+
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,6 +27,14 @@ class Settings(BaseSettings):
     nvidia_timeout_seconds: float = Field(default=60, gt=0, le=300)
     nvidia_max_retries: int = Field(default=2, ge=0, le=5)
     nvidia_max_concurrent_requests: int = Field(default=4, ge=1, le=128)
+    data_dir: Path = Field(default=Path("./data"), validation_alias="FINRAG_DATA_DIR")
+    max_upload_mb: int = Field(default=50, ge=1, le=2048, validation_alias="FINRAG_MAX_UPLOAD_MB")
+    workspace_storage_quota_mb: int = Field(
+        default=2048, ge=1, le=1048576, validation_alias="FINRAG_WORKSPACE_STORAGE_QUOTA_MB"
+    )
+    document_retention_days: int = Field(
+        default=30, ge=1, le=3650, validation_alias="FINRAG_DOCUMENT_RETENTION_DAYS"
+    )
 
     @field_validator("database_url", mode="before")
     @classmethod

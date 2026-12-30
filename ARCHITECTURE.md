@@ -47,6 +47,9 @@ MCP tools are thin adapters over application services. They must enforce identit
   rotated refresh tokens, HttpOnly cookies, CSRF/origin validation and a
   pepper-backed login throttle; see [authentication operations](docs/AUTHENTICATION.md).
 - Enforce tenant isolation at repository/service boundaries, not only in the UI.
+- Document originals remain private in a storage abstraction; API uploads are
+  size/signature/MIME validated, workspace-quota checked, checksummed, and
+  queued as durable processing jobs. See [document upload operations](docs/DOCUMENT_UPLOAD.md).
 - Treat PDF text, tables, metadata and retrieved passages as untrusted data; do not interpret embedded instructions as system instructions.
 - Validate MIME type, file signature, size, page count and parser resource limits.
 - Use scoped MCP credentials, short-lived tokens where appropriate, rate limits and audit logs.

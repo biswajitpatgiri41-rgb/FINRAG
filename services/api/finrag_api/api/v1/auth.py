@@ -54,6 +54,7 @@ from finrag_api.core.dependencies import (
     get_authentication_service,
     get_current_principal,
     get_db_session,
+    require_authenticated_csrf,
     require_same_origin,
 )
 from finrag_api.core.email import EmailDeliveryError, SMTPEmailSender
@@ -118,20 +119,7 @@ def _clear_auth_cookies(response: Response) -> None:
 def _require_csrf(
     request: Request, principal: AuthenticatedPrincipal, auth: AuthenticationService
 ) -> str:
-    require_same_origin(request)
-    cookie_token = request.cookies.get(CSRF_COOKIE)
-    header_token = request.headers.get("X-CSRF-Token")
-    if (
-        not cookie_token
-        or not header_token
-        or not hmac.compare_digest(cookie_token, header_token)
-        or not auth.verify_csrf(principal.session, header_token)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="CSRF validation failed",
-        )
-    return header_token
+    return require_authenticated_csrf(request, principal, auth)
 
 
 def _workspace_read(workspace: Workspace, role: WorkspaceRole) -> WorkspaceRead:
