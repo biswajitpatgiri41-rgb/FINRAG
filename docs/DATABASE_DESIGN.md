@@ -1,17 +1,65 @@
-# Database Design — Initial Logical Model
+# FINRAG Database Design
 
-Initial PostgreSQL entities:
+PostgreSQL is the authoritative store for identity, workspace authorization,
+documents and provenance, conversations, financial observations, integrations,
+and audit/evaluation records. SQLAlchemy models, repositories, and reusable
+services live in `packages/finrag_core`; FastAPI owns connection lifecycle and
+Alembic migrations.
 
-- `users`: authenticated identities.
-- `workspaces`: tenant boundary and workspace settings.
-- `workspace_memberships`: roles and access grants.
-- `documents`: owner workspace, original filename, storage key, content hash, status and version.
-- `document_pages`: extracted page-level text and extraction status.
-- `document_chunks`: chunk IDs, page/section references, text hashes and metadata.
-- `research_sessions`: workspace, owner, title, status and timestamps.
-- `messages`: user/assistant messages and provider/model metadata.
-- `tool_invocations`: tool name, validated arguments summary, status and timing (never secrets).
-- `research_artifacts`: reports and structured outputs.
-- `audit_events`: security-relevant actions.
+## Persistence model
 
-Qdrant stores dense vectors keyed by stable chunk IDs and filtered by workspace/document ACL metadata. PostgreSQL remains authoritative for identity and authorization. Every vector result must be re-authorized against canonical metadata before content is returned.
+All entity IDs are UUIDs. Creation/update timestamps are timezone-aware UTC;
+entities that are retained after removal use a nullable `deleted_at` field.
+Foreign keys specify deletion behavior, and named indexes and unique/check
+constraints support tenant-scoped access and valid records.
+
+- **Identity:** `users`, `workspaces`, `workspace_memberships`, `roles`,
+  `permissions`, and the `role_permissions` association.
+- **Conversations:** `conversation_sessions`, `chat_messages`,
+  `tool_executions`, and `research_artifacts`.
+- **Documents:** `documents`, `document_versions`, `document_pages`,
+  `document_tables`, `document_chunks`, and `document_processing_jobs`.
+- **Financial data:** `companies`, `financial_periods`,
+  `financial_observations`, and `financial_metrics`.
+- **Integrations:** `model_provider_configurations`, `mcp_connections`, and
+  `mcp_access_credentials`.
+- **Observability:** `audit_events`, `model_usage`, and `evaluation_runs`.
+
+Workspace-owned data is queried with an explicit workspace ID. Composite
+foreign keys additionally prevent cross-workspace links in conversation,
+document-provenance, financial-observation, and MCP-credential relationships.
+Workspace-access checks include the owner and explicit memberships.
+
+Structured fields use JSON with a PostgreSQL JSONB type variant. Credentials
+are never stored as plaintext: provider settings carry a secret-store
+reference (`env://`, `secret://`, or `vault://`), MCP access credentials are
+stored as SHA-256 hashes of high-entropy tokens (minimum 32 characters), and
+integration JSON and URLs reject common credential-bearing fields. Public
+Pydantic read schemas omit password hashes, credential hashes, and secret
+references.
+
+Document versions preserve page numbers, table numbers, chunk indices, and
+source links. PostgreSQL remains the canonical source for authorization and
+provenance; vector results must be re-authorized against canonical records
+before content is returned.
+
+## Runtime and migrations
+
+The API reads `DATABASE_URL` from the server environment or `.env` as a
+Pydantic `SecretStr`. PostgreSQL URLs use the asyncpg driver. The API lifespan
+creates and disposes the shared async engine; readiness executes a database
+health check and reports HTTP 503 when the database is missing or unavailable.
+Repositories and service functions own application queries; API routes must
+not issue SQL directly.
+
+The migration entry point is `services/api/alembic.ini`:
+
+```powershell
+$env:DATABASE_URL = "postgresql+asyncpg://user:password@localhost:5432/finrag"
+uv run --package finrag-api alembic -c services/api/alembic.ini upgrade head
+```
+
+The first migration creates only FINRAG tables and its downgrade removes only
+those tables. Tests run against isolated, disposable SQLite databases; that
+does not verify PostgreSQL-only behavior or substitute for a live PostgreSQL
+integration test.
