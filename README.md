@@ -6,9 +6,12 @@ FINRAG is a financial research intelligence platform. It combines document inges
 
 The repository includes the persistence, authentication, and NVIDIA gateway
 foundations plus authenticated document upload, private local storage, and
-workspace-scoped document APIs. Document parsing/indexing workers, research
-workflows, MCP tools, and the dashboard are not yet implemented or
-production-ready.
+workspace-scoped document APIs. PDF extraction, structure-aware chunking,
+embedding adapters, Qdrant indexing, and BM25 chunk preparation are implemented
+in the shared core and worker. Hybrid retrieval, research workflows, MCP tools,
+and the dashboard are not yet implemented or production-ready. Live PostgreSQL,
+Qdrant, NVIDIA embeddings, and local model execution still require deployment
+validation.
 
 ## Repository layout
 
@@ -30,7 +33,9 @@ production-ready.
 - `pnpm`
 - NVIDIA API key for hosted model inference
 
-Docker is optional for the initial local development phase. Local PostgreSQL, Qdrant and Redis can be started separately or replaced with supported development alternatives while the foundations are being implemented.
+The API and worker require PostgreSQL for persistent jobs. The worker also
+requires Qdrant and a configured local or NVIDIA embedding provider. These
+services can be started separately or with the local infrastructure files.
 
 ## Initial setup
 
@@ -54,8 +59,9 @@ uv run --package finrag-api uvicorn finrag_api.main:app --reload --host 127.0.0.
 # MCP server (separate terminal; transport settings are configured in .env)
 uv run --package finrag-mcp python -m finrag_mcp
 
-# PDF ingestion worker (same DATABASE_URL and FINRAG_DATA_DIR as the API)
-uv run --package finrag-worker finrag-worker
+# PDF extraction and indexing worker (install the optional local model extra)
+uv sync --package finrag-worker --extra indexing
+uv run --package finrag-worker --extra indexing finrag-worker
 ```
 
 ## Validation
@@ -74,3 +80,5 @@ pnpm format:check
 See `ARCHITECTURE.md` and `docs/DEVELOPMENT_ROADMAP.md` before adding application features.
 Document upload routes, limits, retention, and the current worker boundary are
 described in `docs/DOCUMENT_UPLOAD.md`.
+Embedding configuration, collection isolation, retries, and re-indexing are
+described in `docs/INDEXING_PIPELINE.md`.

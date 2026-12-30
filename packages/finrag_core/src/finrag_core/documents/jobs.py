@@ -23,6 +23,8 @@ class DocumentJobLifecycle:
         self,
         session: AsyncSession,
         job_id: UUID,
+        *,
+        allow_deleted: bool = False,
     ) -> tuple[DocumentProcessingJob, DocumentVersion, Document]:
         job = await session.scalar(
             select(DocumentProcessingJob)
@@ -51,7 +53,7 @@ class DocumentJobLifecycle:
         )
         if document is None:
             raise DocumentIntegrityError("Processing job has no document")
-        if document.deleted_at is not None:
+        if document.deleted_at is not None and not allow_deleted:
             raise InvalidDocumentStateError("Deleted documents cannot be processed")
         return job, version, document
 
@@ -68,7 +70,7 @@ class DocumentJobLifecycle:
         await session.commit()
 
     async def mark_indexing(self, session: AsyncSession, job_id: UUID) -> None:
-        job, _, document = await self._load_locked(session, job_id)
+        job, _, document = await self._load_locked(session, job_id, allow_deleted=True)
         if (
             job.status != ProcessingJobStatus.RUNNING.value
             or document.status != DocumentStatus.PROCESSING.value
@@ -77,8 +79,22 @@ class DocumentJobLifecycle:
         document.status = DocumentStatus.INDEXING.value
         await session.commit()
 
-    async def mark_ready(self, session: AsyncSession, job_id: UUID) -> None:
+    async def start_indexing(self, session: AsyncSession, job_id: UUID) -> None:
         job, _, document = await self._load_locked(session, job_id)
+        if (
+            job.job_type != "document_indexing"
+            or job.status != ProcessingJobStatus.QUEUED.value
+            or document.status not in {DocumentStatus.QUEUED.value, DocumentStatus.INDEXING.value}
+        ):
+            raise InvalidDocumentStateError("Document indexing job is not queued")
+        job.status = ProcessingJobStatus.RUNNING.value
+        job.attempt_count += 1
+        job.error_code = None
+        document.status = DocumentStatus.INDEXING.value
+        await session.commit()
+
+    async def mark_ready(self, session: AsyncSession, job_id: UUID) -> None:
+        job, _, document = await self._load_locked(session, job_id, allow_deleted=True)
         if (
             job.status != ProcessingJobStatus.RUNNING.value
             or document.status != DocumentStatus.INDEXING.value
@@ -90,14 +106,27 @@ class DocumentJobLifecycle:
         await session.commit()
 
     async def mark_extraction_complete(self, session: AsyncSession, job_id: UUID) -> None:
-        job, _, document = await self._load_locked(session, job_id)
+        job, version, document = await self._load_locked(session, job_id, allow_deleted=True)
         if (
             job.status != ProcessingJobStatus.RUNNING.value
             or document.status != DocumentStatus.INDEXING.value
         ):
             raise InvalidDocumentStateError("Document extraction is not in the indexing state")
+        if document.deleted_at is not None:
+            job.status = ProcessingJobStatus.CANCELLED.value
+            await session.commit()
+            return
         job.status = ProcessingJobStatus.SUCCEEDED.value
         job.error_code = None
+        session.add(
+            DocumentProcessingJob(
+                workspace_id=job.workspace_id,
+                document_version_id=version.id,
+                job_type="document_indexing",
+                status=ProcessingJobStatus.QUEUED.value,
+                attempt_count=0,
+            )
+        )
         await session.commit()
 
     async def mark_failed(
@@ -106,7 +135,7 @@ class DocumentJobLifecycle:
         job_id: UUID,
         failure: ProcessingFailureCode,
     ) -> None:
-        job, _, document = await self._load_locked(session, job_id)
+        job, _, document = await self._load_locked(session, job_id, allow_deleted=True)
         if job.status != ProcessingJobStatus.RUNNING.value or document.status not in {
             DocumentStatus.PROCESSING.value,
             DocumentStatus.INDEXING.value,

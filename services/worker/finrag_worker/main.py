@@ -5,11 +5,21 @@ import logging
 import os
 from pathlib import Path
 
+from finrag_core.documents.indexing import DocumentIndexingFailure, DocumentIndexingService
 from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIngestionService
 from finrag_core.documents.storage import LocalDocumentStorage
+from finrag_core.embeddings.service import EmbeddingBatchService
 from finrag_core.ingestion import DoclingAnalyzer, PDFExtractionSettings, TesseractOCR
 from finrag_core.persistence.database import Database
+from finrag_core.providers.embeddings import (
+    EmbeddingProvider,
+    LocalSentenceTransformerProvider,
+    NvidiaEmbeddingProvider,
+    embedding_api_key,
+)
+from finrag_core.retrieval.vector_search import QdrantVectorIndex
 
+from finrag_worker.jobs.document_indexing import DocumentIndexingWorker
 from finrag_worker.jobs.document_ingestion import DocumentIngestionWorker
 
 logger = logging.getLogger(__name__)
@@ -38,6 +48,47 @@ async def run_worker() -> None:
         if os.environ.get("FINRAG_DOCLING_ENABLED", "").casefold() in {"1", "true", "yes"}
         else None
     )
+    embedding_provider_name = os.environ.get("FINRAG_EMBEDDING_PROVIDER", "local").casefold()
+    embedding_model = os.environ.get("FINRAG_EMBEDDING_MODEL", "").strip()
+    if not embedding_model:
+        raise RuntimeError("FINRAG_EMBEDDING_MODEL must be configured")
+    if embedding_provider_name == "local":
+        embedding_provider: EmbeddingProvider = LocalSentenceTransformerProvider(
+            embedding_model,
+            batch_size=int(os.environ.get("FINRAG_EMBEDDING_MODEL_BATCH_SIZE", "32")),
+            device=os.environ.get("FINRAG_EMBEDDING_DEVICE") or None,
+        )
+    elif embedding_provider_name == "nvidia":
+        api_key = embedding_api_key(os.environ.get("NVIDIA_API_KEY"))
+        if api_key is None:
+            raise RuntimeError("NVIDIA_API_KEY must be configured for NVIDIA embeddings")
+        nvidia_model = os.environ.get("NVIDIA_EMBEDDING_MODEL", "").strip()
+        if not nvidia_model:
+            raise RuntimeError("NVIDIA_EMBEDDING_MODEL must be configured")
+        embedding_provider = NvidiaEmbeddingProvider(
+            api_key=api_key,
+            base_url=os.environ.get(
+                "NVIDIA_BASE_URL",
+                "https://integrate.api.nvidia.com/v1",
+            ),
+            model_name=nvidia_model,
+            timeout_seconds=float(os.environ.get("NVIDIA_TIMEOUT_SECONDS", "60")),
+            max_retries=int(os.environ.get("NVIDIA_MAX_RETRIES", "2")),
+        )
+    else:
+        raise ValueError("FINRAG_EMBEDDING_PROVIDER must be 'local' or 'nvidia'")
+    qdrant_url = os.environ.get("QDRANT_URL", "").strip()
+    if not qdrant_url:
+        await embedding_provider.aclose()
+        raise RuntimeError("QDRANT_URL must be configured for the FINRAG worker")
+    qdrant_api_key = embedding_api_key(os.environ.get("QDRANT_API_KEY"))
+    vector_index = QdrantVectorIndex(
+        url=qdrant_url,
+        collection_prefix=os.environ.get("QDRANT_COLLECTION", "finrag_chunks"),
+        api_key=qdrant_api_key,
+        timeout_seconds=float(os.environ.get("QDRANT_TIMEOUT_SECONDS", "10")),
+        max_retries=int(os.environ.get("QDRANT_MAX_RETRIES", "2")),
+    )
 
     database = Database(_database_url())
     try:
@@ -50,21 +101,51 @@ async def run_worker() -> None:
             docling_analyzer=docling,
         )
         worker = DocumentIngestionWorker(database, service)
-        logger.info("FINRAG PDF ingestion worker started")
+        indexing_service = DocumentIndexingService(
+            EmbeddingBatchService(
+                embedding_provider,
+                batch_size=int(os.environ.get("FINRAG_EMBEDDING_BATCH_SIZE", "64")),
+            ),
+            vector_index,
+            vector_batch_size=int(os.environ.get("FINRAG_VECTOR_UPSERT_BATCH_SIZE", "64")),
+        )
+        indexing_worker = DocumentIndexingWorker(database, indexing_service)
+        logger.info(
+            "FINRAG document worker started (embedding_provider=%s)",
+            embedding_provider_name,
+        )
         while True:
-            try:
-                processed = await worker.run_once()
-            except DocumentIngestionFailure as exc:
-                logger.error(
-                    "Document job failed (failure_code=%s, cause_type=%s)",
-                    exc.failure_code.value,
-                    type(exc.__cause__).__name__ if exc.__cause__ is not None else "none",
-                )
-                processed = True
-            if not processed:
+            processed = False
+            had_failure = False
+            for job_worker in (indexing_worker, worker):
+                try:
+                    processed = await job_worker.run_once() or processed
+                except DocumentIngestionFailure as exc:
+                    logger.error(
+                        "Document extraction job failed (failure_code=%s, cause_type=%s)",
+                        exc.failure_code.value,
+                        type(exc.__cause__).__name__ if exc.__cause__ is not None else "none",
+                    )
+                    processed = True
+                    had_failure = True
+                except DocumentIndexingFailure as exc:
+                    logger.error(
+                        "Document indexing job failed (failure_code=%s, cause_type=%s)",
+                        exc.failure_code.value,
+                        type(exc.__cause__).__name__ if exc.__cause__ is not None else "none",
+                    )
+                    processed = True
+                    had_failure = True
+            if not processed or had_failure:
                 await asyncio.sleep(poll_seconds)
     finally:
-        await database.dispose()
+        try:
+            await vector_index.aclose()
+        finally:
+            try:
+                await embedding_provider.aclose()
+            finally:
+                await database.dispose()
 
 
 def main() -> None:

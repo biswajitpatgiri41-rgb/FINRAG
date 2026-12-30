@@ -37,6 +37,8 @@ is serialized with a workspace-row lock on PostgreSQL.
   worker searches `PATH`; scanned pages without OCR are explicitly warned.
 - `FINRAG_DOCLING_ENABLED` — set to `true` to enable optional Docling layout
   enrichment. Install it with `uv sync --package finrag-worker --extra docling`.
+- Embedding and Qdrant settings are documented in
+  [`INDEXING_PIPELINE.md`](./INDEXING_PIPELINE.md).
 
 The API exposes workspace-scoped listing, details/status, version history,
 soft deletion, and retry endpoints under the same route prefix. Deleted objects
@@ -54,12 +56,13 @@ normalized numeric values, headers, units, currency, footnotes, warnings, and
 per-page provenance are persisted. OCR and Docling are optional and are never
 represented as successful when unavailable.
 
-The worker marks extraction jobs succeeded while the document remains
-`INDEXING`; it does not mark a document `READY` before Phase 7 vector indexing
-exists. At this phase the worker claims PDFs only; other supported upload
+Extraction success queues a separate `document_indexing` job. The worker
+creates stable, page- and table-aware chunks, persists their source metadata and
+BM25 terms, generates embeddings, and upserts vectors before marking a document
+`READY`. At this phase the worker claims PDFs only; other supported upload
 formats remain queued until their extraction adapters are implemented. Start
-the worker with `uv run --package finrag-worker finrag-worker`, sharing
-`DATABASE_URL` and `FINRAG_DATA_DIR` with the API.
+the worker with the optional indexing extra, sharing `DATABASE_URL`,
+`FINRAG_DATA_DIR`, and `QDRANT_URL` with the deployed services.
 
 Local SQLite tests exercise schema and service behavior only. Production
 PostgreSQL skip-locked concurrency, object-storage deployment, antivirus

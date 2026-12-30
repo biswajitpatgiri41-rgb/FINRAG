@@ -33,6 +33,7 @@ from finrag_core.documents.storage import (
 )
 from finrag_core.documents.validation import validate_document_file
 from finrag_core.persistence.base import utc_now
+from finrag_core.persistence.indexing import DocumentIndexingRepository
 from finrag_core.persistence.models import (
     AuditEvent,
     Document,
@@ -68,6 +69,7 @@ class DocumentService:
         workspace_quota_bytes: int,
         retention_days: int,
         repository: DocumentRepository | None = None,
+        indexing_repository: DocumentIndexingRepository | None = None,
         authorization: WorkspaceAuthorizationService | None = None,
     ) -> None:
         if max_file_size_bytes < 1:
@@ -81,6 +83,7 @@ class DocumentService:
         self.workspace_quota_bytes = workspace_quota_bytes
         self.retention_days = retention_days
         self.repository = repository or DocumentRepository()
+        self.indexing_repository = indexing_repository or DocumentIndexingRepository()
         self.authorization = authorization or WorkspaceAuthorizationService()
 
     @staticmethod
@@ -377,6 +380,31 @@ class DocumentService:
         document = await self.repository.get(session, workspace_id, user_id, document_id)
         if document is None:
             raise DocumentNotFoundError("Document not found")
+        for version in document.versions:
+            indexing_job_exists = False
+            for job in version.processing_jobs:
+                if job.job_type == "document_indexing":
+                    indexing_job_exists = True
+                if (
+                    job.job_type in {"document_ingestion", "document_indexing"}
+                    and job.status == ProcessingJobStatus.QUEUED.value
+                ):
+                    job.status = ProcessingJobStatus.CANCELLED.value
+            has_chunks = await self.indexing_repository.has_version_chunks(
+                session,
+                workspace_id=workspace_id,
+                document_version_id=version.id,
+            )
+            if has_chunks or indexing_job_exists:
+                session.add(
+                    DocumentProcessingJob(
+                        workspace_id=workspace_id,
+                        document_version_id=version.id,
+                        job_type="document_index_delete",
+                        status=ProcessingJobStatus.QUEUED.value,
+                        attempt_count=0,
+                    )
+                )
         deleted_at = utc_now()
         document.deleted_at = deleted_at
         session.add(
@@ -465,6 +493,16 @@ class DocumentService:
         )
         removed = 0
         for document in documents:
+            jobs = [job for version in document.versions for job in version.processing_jobs]
+            if any(
+                job.status == ProcessingJobStatus.RUNNING.value
+                or (
+                    job.job_type == "document_index_delete"
+                    and job.status != ProcessingJobStatus.SUCCEEDED.value
+                )
+                for job in jobs
+            ):
+                continue
             for version in document.versions:
                 await self.storage.delete(version.id.hex)
             await session.delete(document)

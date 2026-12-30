@@ -12,7 +12,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
 - [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
 - [x] Phase 6 — PDF and Table Provenance Pipeline — TESTED (SQLite; live PostgreSQL, Docling, and Tesseract OCR NOT VERIFIED)
-- [ ] Phase 7 — Embeddings and Qdrant Indexing — NOT_STARTED
+- [x] Phase 7 — Embeddings and Qdrant Indexing — TESTED (live PostgreSQL, Qdrant, NVIDIA embeddings, and local model execution NOT VERIFIED)
 - [ ] Phase 8 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
 - [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
 - [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
@@ -395,18 +395,74 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Known limitations and unresolved bugs:**
   - Live PostgreSQL locking/migration, live Docling conversion, and live Tesseract OCR were NOT VERIFIED; extraction/OCR tests use generated PDFs and a mocked OCR backend.
   - Only PDF jobs are claimed. Other previously supported upload formats remain queued until their extraction adapters are implemented.
-  - Documents remain `INDEXING` until Phase 7 implements vector indexing; chunk generation and retrieval are not part of this phase.
+  - At Phase 6 completion, documents remained `INDEXING`; Phase 7 below now queues indexing and marks them `READY` only after successful vector writes.
   - Table/unit inference is heuristic and locale-sensitive. Ambiguous values are flagged; extracted numbers are not independently validated against financial statements.
   - A worker interrupted after claiming a job can leave it `running`; stuck-job recovery and broader worker reliability are deferred.
 - **Next phase and prerequisites:**
-  - Phase 7 — Embeddings and Qdrant Indexing.
-  - Prerequisites: use these version-stable page/table provenance outputs, define chunk generation and workspace-filtered indexing, and only transition documents to `READY` after indexing succeeds.
+  - Phase 7 — Embeddings and Qdrant Indexing (completed below).
+  - Its prerequisites were the version-stable page/table provenance outputs, workspace-filtered indexing, and keeping documents unready until indexing succeeds.
 
 ## Phase 7 of 15 - Embeddings and Qdrant Indexing
 
-- **Status:** NOT_STARTED
+- **Status:** TESTED (SQLite and mocked external services; live PostgreSQL, Qdrant, NVIDIA embeddings, and local model execution NOT VERIFIED)
 - **Prerequisites:** Phase 6 chunk schemas and provenance.
-- **Planned scope:** Embedding providers, stable chunk IDs, Qdrant indexing and workspace/document metadata filters.
+- **Planned scope:** Structure-aware stable chunks; local and optional NVIDIA embeddings; dimension- and model-isolated Qdrant collections; persisted BM25 source; retryable indexing jobs; workspace-scoped deletion and recovery.
+- **Features completed:**
+  - Added deterministic, version-scoped text and table chunks that retain workspace/document/version IDs, page and table provenance, sections, headers, units, currency, footnotes, extraction warnings, quality signals, and stable chunk IDs.
+  - Added local SentenceTransformer (BGE/E5) and optional NVIDIA OpenAI-compatible embedding providers, bounded batching, input/output validation, explicit provider errors, timeouts, retries, and embedding-space identity.
+  - Added a Qdrant REST adapter using the existing HTTPX dependency. Collections are isolated by provider, exact model ID, and vector dimension; upserts and deletes are idempotent and workspace-scoped.
+  - Added canonical PostgreSQL chunk persistence with BM25 tokens and a workspace-bound BM25 index foundation. Ranked and hybrid retrieval remain Phase 8.
+  - Added shared indexing/re-index services, worker job claims, streamed embedding and vector upsert batches, retry recovery for partial vector writes, and deletion cleanup across managed collections.
+  - Connected PDF extraction completion to a separate indexing job. Documents become `READY` only after all vectors are written.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/ingestion/chunker.py`
+  - `packages/finrag_core/src/finrag_core/providers/embeddings.py`
+  - `packages/finrag_core/src/finrag_core/embeddings/service.py`
+  - `packages/finrag_core/src/finrag_core/retrieval/vector_search.py`
+  - `packages/finrag_core/src/finrag_core/retrieval/bm25.py`
+  - `packages/finrag_core/src/finrag_core/persistence/indexing.py`
+  - `packages/finrag_core/src/finrag_core/documents/indexing.py`
+  - `services/worker/finrag_worker/jobs/document_indexing.py`
+  - `services/worker/finrag_worker/main.py`
+  - `packages/finrag_core/tests/test_indexing.py`
+  - `services/worker/tests/test_document_ingestion.py`
+  - `.env.example`, `README.md`, `docs/DOCUMENT_UPLOAD.md`, and new `docs/INDEXING_PIPELINE.md`
+- **Architecture decisions taken:**
+  - Keep extraction, chunking, embedding, indexing, retry, and cleanup logic in `finrag_core`; worker is an adapter and API does not directly write vectors.
+  - Stream embedding and upsert batches to bound vector memory. If a later batch fails, the document stays unready; retry clears partial vectors for that version before writing again.
+  - Use a separate Qdrant collection per embedding space; same dimensions do not make different models compatible. Re-index into a new collection, validate/cut over retrieval, then retire the old collection.
+  - Persist BM25 tokenization alongside canonical chunks; implement retrieval ranking and hybrid fusion in Phase 8.
+  - Do not pin an embedding profile on jobs yet; all workers processing a re-index operation must use the same configured embedding/indexing version.
+- **Dependencies added or changed:**
+  - Added optional `sentence-transformers` local-model support through the worker `indexing` extra.
+  - Removed unused `qdrant-client`; Qdrant uses the existing HTTPX REST client. `uv.lock` updated and validated.
+- **Database migrations added:** None. Existing workspace-scoped chunk JSON metadata and processing-job types support indexing.
+- **Tests created and executed:**
+  - Added mocked provider/Qdrant tests for stable chunks, page/table provenance, model/dimension isolation, response failures, retries, TLS enforcement, BM25 workspace isolation, and idempotent Qdrant operations.
+  - Added SQLite worker tests for extraction-to-index job handoff, indexing idempotency, duplicate re-index enqueue, later-batch embedding failure, partial upsert failure/retry, document deletion cleanup, and retry behavior.
+  - Exact full-suite result: `uv run pytest` — **76 passed, 1 skipped, 5 warnings**. The skip is the existing opt-in live-provider test. Warnings are the existing Starlette `httpx` deprecation and SQLite/Alembic expression-index reflection warnings.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run mypy .` — passed; no issues in 140 source files.
+  - `uv run ruff format --check` for all 15 changed Python files — passed.
+  - `git diff --check` — passed.
+- **Build results:**
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 225 packages resolved.
+  - No frontend files changed; frontend lint, type-check, and build were not run.
+- **Security issues discovered:**
+  - No credentials or document text are logged by the indexing path; credential-pattern scan of the new provider/config/test files found no committed credential values.
+  - NVIDIA and remote Qdrant use HTTPS; Qdrant plaintext HTTP is restricted to loopback.
+  - Tenant scoping is enforced in indexing repositories, BM25 construction, and vector delete filters. Vector retrieval authorization remains for Phase 8.
+- **Known limitations and unresolved bugs:**
+  - Live PostgreSQL locking, live Qdrant behavior, NVIDIA embedding calls, local SentenceTransformer model downloads, and production worker deployment were NOT VERIFIED; tests use SQLite and mocked external services.
+  - PDF is the only extraction job type currently implemented; other accepted upload formats remain queued.
+  - Re-index jobs do not pin an embedding profile, so workers must be drained and configured consistently for a model cutover.
+  - A worker terminated without graceful cancellation can leave a running job; stale-job lease recovery remains unimplemented.
+  - BM25 ranking/fusion, vector search APIs, and cross-encoder reranking are deferred to Phase 8.
+- **Next phase and prerequisites:**
+  - Phase 8 — BM25 Hybrid Retrieval and Reranking.
+  - Prerequisites: expose workspace-authorized retrieval over the new vector/BM25 indexes, add ranked retrieval and hybrid fusion, then apply cross-encoder reranking and retrieval metrics.
 
 ## Phase 8 of 15 - BM25 Hybrid Retrieval and Reranking
 

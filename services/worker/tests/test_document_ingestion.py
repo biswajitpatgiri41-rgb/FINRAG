@@ -1,18 +1,22 @@
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pymupdf
 import pytest
 import pytest_asyncio
+from finrag_core.documents.indexing import DocumentIndexingFailure, DocumentIndexingService
 from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIngestionService
+from finrag_core.documents.service import DocumentService
 from finrag_core.documents.status import DocumentStatus, ProcessingFailureCode, ProcessingJobStatus
 from finrag_core.documents.storage import LocalDocumentStorage
+from finrag_core.embeddings.service import EmbeddingBatchService, EmbeddingSpace
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import (
     Base,
     Document,
+    DocumentChunk,
     DocumentPage,
     DocumentProcessingJob,
     DocumentTable,
@@ -20,6 +24,12 @@ from finrag_core.persistence.models import (
     User,
     Workspace,
 )
+from finrag_core.providers.embeddings import (
+    EmbeddingInputType,
+    EmbeddingResponse,
+)
+from finrag_core.retrieval.vector_search import VectorIndexError, VectorPoint
+from finrag_worker.jobs.document_indexing import DocumentIndexingWorker
 from finrag_worker.jobs.document_ingestion import DocumentIngestionWorker
 from sqlalchemy import event, select
 from sqlalchemy.engine.interfaces import DBAPIConnection
@@ -156,6 +166,302 @@ async def test_worker_extracts_and_persists_version_scoped_page_and_table(
     assert table.cells_json == [["Metric", "2025", "2024"], ["Revenue", "100", "90"]]
     assert table.metadata_json["currency_code"] == "USD"
     assert table.metadata_json["units_by_column"] == [None, "millions", "millions"]
+    async with database.session_factory() as session:
+        indexing_job = await session.scalar(
+            select(DocumentProcessingJob).where(
+                DocumentProcessingJob.document_version_id == version.id,
+                DocumentProcessingJob.job_type == "document_indexing",
+            )
+        )
+    assert indexing_job is not None
+    assert indexing_job.status == ProcessingJobStatus.QUEUED.value
+
+
+class _DeterministicEmbeddingProvider:
+    provider_name = "test"
+    model_name = "test-embedding-model"
+
+    def __init__(self) -> None:
+        self.fail_next = False
+        self.fail_on_call: int | None = None
+        self.calls = 0
+
+    async def embed(
+        self,
+        texts: Sequence[str],
+        *,
+        input_type: EmbeddingInputType = "document",
+    ) -> EmbeddingResponse:
+        self.calls += 1
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("controlled embedding failure")
+        if self.fail_on_call == self.calls:
+            raise RuntimeError("controlled later embedding failure")
+        return EmbeddingResponse(
+            provider=self.provider_name,
+            model=self.model_name,
+            vectors=[[float(index + 1), 0.5, 0.25] for index, _ in enumerate(texts)],
+            token_count=len(texts),
+            latency_ms=1,
+        )
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _MemoryVectorIndex:
+    def __init__(self) -> None:
+        self.points: dict[UUID, VectorPoint] = {}
+        self.fail_on_upsert_number: int | None = None
+        self.upsert_calls = 0
+        self.has_failed = False
+
+    async def delete_document_version(
+        self,
+        space: EmbeddingSpace,
+        *,
+        workspace_id: UUID,
+        document_id: UUID,
+        document_version_id: UUID,
+    ) -> None:
+        self.points = {
+            chunk_id: point
+            for chunk_id, point in self.points.items()
+            if not (
+                point.workspace_id == workspace_id
+                and point.document_id == document_id
+                and point.document_version_id == document_version_id
+            )
+        }
+
+    async def upsert(self, space: EmbeddingSpace, points: Sequence[VectorPoint]) -> None:
+        self.upsert_calls += 1
+        if self.fail_on_upsert_number == self.upsert_calls and not self.has_failed:
+            self.has_failed = True
+            raise VectorIndexError("controlled partial upsert failure")
+        self.points.update({point.chunk_id: point for point in points})
+
+    async def delete_document(self, *, workspace_id: UUID, document_id: UUID) -> None:
+        self.points = {
+            chunk_id: point
+            for chunk_id, point in self.points.items()
+            if not (point.workspace_id == workspace_id and point.document_id == document_id)
+        }
+
+    async def aclose(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_indexing_is_idempotent_and_recovers_from_partial_vector_upsert(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    content = _financial_pdf()
+    storage = LocalDocumentStorage(tmp_path / "private-documents")
+    ingestion_job_id = await _create_queued_job(database, storage, content)
+    ingestion_worker = DocumentIngestionWorker(
+        database,
+        DocumentIngestionService(storage, max_document_bytes=1024 * 1024),
+    )
+    assert await ingestion_worker.run_once()
+
+    async with database.session_factory() as session:
+        indexing_job = await session.scalar(
+            select(DocumentProcessingJob).where(
+                DocumentProcessingJob.job_type == "document_indexing"
+            )
+        )
+        assert indexing_job is not None
+        indexing_job_id = indexing_job.id
+        indexed_version = await session.get(DocumentVersion, indexing_job.document_version_id)
+        assert indexed_version is not None
+        document = await session.get(Document, indexed_version.document_id)
+        assert document is not None
+
+    provider = _DeterministicEmbeddingProvider()
+    vector_index = _MemoryVectorIndex()
+    vector_index.fail_on_upsert_number = 2
+    indexing_service = DocumentIndexingService(
+        EmbeddingBatchService(provider, batch_size=1),
+        vector_index,
+        vector_batch_size=1,
+    )
+    indexing_worker = DocumentIndexingWorker(database, indexing_service)
+    document_service = DocumentService(
+        storage,
+        max_file_size_bytes=1024 * 1024,
+        workspace_quota_bytes=10 * 1024 * 1024,
+        retention_days=1,
+    )
+
+    with pytest.raises(DocumentIndexingFailure):
+        await indexing_worker.run_once()
+    assert vector_index.points
+    async with database.session_factory() as session:
+        failed_job = await session.get(DocumentProcessingJob, indexing_job_id)
+        failed_document = await session.get(Document, document.id)
+        owner = await session.scalar(
+            select(User)
+            .join(Workspace, Workspace.owner_user_id == User.id)
+            .where(Workspace.id == document.workspace_id)
+        )
+        assert failed_job is not None
+        assert failed_document is not None
+        assert owner is not None
+        assert failed_job.status == ProcessingJobStatus.FAILED.value
+        assert failed_document.status == DocumentStatus.FAILED.value
+
+    async with database.session_factory() as session:
+        retry_result = await document_service.retry(
+            session,
+            workspace_id=document.workspace_id,
+            user_id=owner.id,
+            document_id=document.id,
+        )
+    assert retry_result.status == DocumentStatus.QUEUED.value
+    assert await indexing_worker.run_once()
+    async with database.session_factory() as session:
+        ready_job = await session.get(DocumentProcessingJob, indexing_job_id)
+        ready_document = await session.get(Document, document.id)
+        chunks = list(await session.scalars(select(DocumentChunk)))
+        extraction_job = await session.get(DocumentProcessingJob, ingestion_job_id)
+    assert ready_job is not None
+    assert ready_document is not None
+    assert extraction_job is not None
+    assert ready_job.status == ProcessingJobStatus.SUCCEEDED.value
+    assert ready_document.status == DocumentStatus.READY.value
+    assert extraction_job.status == ProcessingJobStatus.SUCCEEDED.value
+    assert len(chunks) == len(vector_index.points)
+    assert {chunk.id for chunk in chunks} == set(vector_index.points)
+    assert all(
+        chunk.metadata_json["embedding_provider"] == "test"
+        and chunk.metadata_json["embedding_model"] == "test-embedding-model"
+        and chunk.metadata_json["indexing_version"] == "1"
+        and "bm25_tokens" in chunk.metadata_json
+        for chunk in chunks
+    )
+
+    async with database.session_factory() as session:
+        repeated_job_id = await indexing_service.enqueue_reindex(
+            session,
+            workspace_id=ready_document.workspace_id,
+            document_id=ready_document.id,
+            document_version_id=ready_job.document_version_id,
+        )
+        duplicate_reindex_id = await indexing_service.enqueue_reindex(
+            session,
+            workspace_id=ready_document.workspace_id,
+            document_id=ready_document.id,
+            document_version_id=ready_job.document_version_id,
+        )
+        assert duplicate_reindex_id == repeated_job_id
+    assert await indexing_worker.run_once()
+    async with database.session_factory() as session:
+        repeated = await session.get(DocumentProcessingJob, repeated_job_id)
+        repeated_chunks = list(await session.scalars(select(DocumentChunk)))
+    assert repeated is not None
+    assert repeated.status == ProcessingJobStatus.SUCCEEDED.value
+    assert len(repeated_chunks) == len(vector_index.points)
+
+    async with database.session_factory() as session:
+        owner = await session.scalar(
+            select(User)
+            .join(Workspace, Workspace.owner_user_id == User.id)
+            .where(Workspace.id == ready_document.workspace_id)
+        )
+        assert owner is not None
+        deleted = await document_service.delete(
+            session,
+            workspace_id=ready_document.workspace_id,
+            user_id=owner.id,
+            document_id=ready_document.id,
+        )
+    assert deleted.document_id == ready_document.id
+    assert await indexing_worker.run_once()
+    async with database.session_factory() as session:
+        cleanup_jobs = list(
+            await session.scalars(
+                select(DocumentProcessingJob).where(
+                    DocumentProcessingJob.job_type == "document_index_delete"
+                )
+            )
+        )
+        remaining_chunks = list(await session.scalars(select(DocumentChunk)))
+    assert cleanup_jobs
+    assert all(job.status == ProcessingJobStatus.SUCCEEDED.value for job in cleanup_jobs)
+    assert not vector_index.points
+    assert remaining_chunks == []
+    async with database.session_factory() as session:
+        purged = await document_service.purge_expired_documents(
+            session,
+            now=deleted.retention_until,
+        )
+    assert purged == 1
+
+
+@pytest.mark.asyncio
+async def test_embedding_failure_keeps_document_unready_and_retry_completes(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    storage = LocalDocumentStorage(tmp_path / "private-documents")
+    ingestion_job_id = await _create_queued_job(database, storage, _financial_pdf())
+    ingestion_worker = DocumentIngestionWorker(
+        database,
+        DocumentIngestionService(storage, max_document_bytes=1024 * 1024),
+    )
+    assert await ingestion_worker.run_once()
+    async with database.session_factory() as session:
+        indexing_job = await session.scalar(
+            select(DocumentProcessingJob).where(
+                DocumentProcessingJob.job_type == "document_indexing"
+            )
+        )
+        assert indexing_job is not None
+        job_id = indexing_job.id
+        version = await session.get(DocumentVersion, indexing_job.document_version_id)
+        assert version is not None
+        document_id = version.document_id
+
+    provider = _DeterministicEmbeddingProvider()
+    provider.fail_on_call = 2
+    vector_index = _MemoryVectorIndex()
+    worker = DocumentIndexingWorker(
+        database,
+        DocumentIndexingService(
+            EmbeddingBatchService(provider, batch_size=1),
+            vector_index,
+            vector_batch_size=1,
+        ),
+    )
+    with pytest.raises(DocumentIndexingFailure):
+        await worker.run_once()
+    assert vector_index.points
+    async with database.session_factory() as session:
+        failed_job = await session.get(DocumentProcessingJob, job_id)
+        failed_document = await session.get(Document, document_id)
+        extraction_job = await session.get(DocumentProcessingJob, ingestion_job_id)
+        assert failed_job is not None
+        assert failed_document is not None
+        assert extraction_job is not None
+        assert failed_job.status == ProcessingJobStatus.FAILED.value
+        assert failed_document.status == DocumentStatus.FAILED.value
+        assert extraction_job.status == ProcessingJobStatus.SUCCEEDED.value
+        failed_job.status = ProcessingJobStatus.QUEUED.value
+        failed_document.status = DocumentStatus.QUEUED.value
+        await session.commit()
+
+    assert await worker.run_once()
+    async with database.session_factory() as session:
+        completed_job = await session.get(DocumentProcessingJob, job_id)
+        completed_document = await session.get(Document, document_id)
+    assert completed_job is not None
+    assert completed_document is not None
+    assert completed_job.status == ProcessingJobStatus.SUCCEEDED.value
+    assert completed_document.status == DocumentStatus.READY.value
+    assert vector_index.points
 
 
 @pytest.mark.asyncio

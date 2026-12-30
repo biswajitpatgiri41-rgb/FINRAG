@@ -7,6 +7,7 @@ dependencies = ["finrag-core"]
 
 [project.optional-dependencies]
 docling = ["finrag-core[documents]"]
+indexing = ["finrag-core[vectors]"]
 
 [project.scripts]
 finrag-worker = "finrag_worker.main:main"

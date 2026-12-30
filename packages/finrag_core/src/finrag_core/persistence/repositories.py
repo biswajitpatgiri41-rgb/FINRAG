@@ -208,7 +208,7 @@ class DocumentRepository:
             select(Document)
             .where(Document.deleted_at.is_not(None), Document.deleted_at <= cutoff)
             .order_by(Document.deleted_at, Document.id)
-            .options(selectinload(Document.versions))
+            .options(selectinload(Document.versions).selectinload(DocumentVersion.processing_jobs))
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
