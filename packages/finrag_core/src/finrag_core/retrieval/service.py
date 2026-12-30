@@ -335,6 +335,8 @@ class RetrievalService:
         filename = document.metadata.get("filename")
         content_hash = document.metadata.get("content_hash")
         source_table_id = document.metadata.get("source_table_id")
+        document_title = document.metadata.get("document_title")
+        document_version = document.metadata.get("document_version")
         try:
             table_id = UUID(source_table_id) if isinstance(source_table_id, str) else None
         except ValueError as exc:
@@ -344,6 +346,12 @@ class RetrievalService:
         return EvidenceCitation(
             document_id=document.document_id,
             document_version_id=document.document_version_id,
+            document_title=(
+                document_title
+                if isinstance(document_title, str)
+                else filename if isinstance(filename, str) else "document"
+            ),
+            document_version=document_version if isinstance(document_version, int) else 1,
             chunk_id=document.chunk_id,
             page_number=document.page_number,
             source_table_id=table_id,

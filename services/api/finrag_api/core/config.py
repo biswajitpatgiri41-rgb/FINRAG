@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     document_retention_days: int = Field(
         default=30, ge=1, le=3650, validation_alias="FINRAG_DOCUMENT_RETENTION_DAYS"
     )
+    rate_limit_requests: int = Field(default=120, ge=1, le=10000)
+    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     @field_validator("database_url", mode="before")
     @classmethod

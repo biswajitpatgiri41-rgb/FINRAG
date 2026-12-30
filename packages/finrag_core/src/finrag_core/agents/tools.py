@@ -34,6 +34,7 @@ from finrag_core.authentication.workspaces import (
 from finrag_core.financial.calculations import calculate_margin, calculate_ratio
 from finrag_core.financial.comparisons import compare_companies
 from finrag_core.financial.metrics import get_metric_definition
+from finrag_core.guardrails.prompt_injection import assess_prompt_injection
 from finrag_core.persistence.models import (
     Document,
     DocumentChunk,
@@ -511,6 +512,7 @@ async def verify_citations(
             rejected.append(str(citation.chunk_id))
             continue
         chunk, version, document, page_number = row
+        injection_assessment = assess_prompt_injection(chunk.text)
         metadata = chunk.metadata_json
         expected_page = metadata.get("page_number", page_number)
         expected_hash = metadata.get("content_hash")
@@ -525,6 +527,8 @@ async def verify_citations(
             or table_id
             != (str(citation.source_table_id) if citation.source_table_id is not None else None)
             or version.id != citation.document_version_id
+            or injection_assessment.detected
+            or document.status != "READY"
         ):
             rejected.append(str(citation.chunk_id))
             continue

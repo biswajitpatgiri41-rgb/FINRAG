@@ -107,6 +107,12 @@ class DocumentRetrievalRepository:
                     metadata={
                         **metadata,
                         "filename": document.original_filename,
+                        "document_title": (
+                            document.metadata_json.get("title")
+                            if isinstance(document.metadata_json.get("title"), str)
+                            else document.original_filename
+                        ),
+                        "document_version": version.version_number,
                         "source_table_id": (
                             str(chunk.source_table_id) if chunk.source_table_id else None
                         ),

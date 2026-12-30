@@ -32,6 +32,8 @@ from finrag_core.agents.tools import (
     ResearchExecutionContext,
     ResearchToolRegistry,
 )
+from finrag_core.guardrails.pii_redaction import redact_sensitive_text
+from finrag_core.guardrails.prompt_injection import assess_prompt_injection
 from finrag_core.providers.base import (
     ChatMessage,
     ChatRequest,
@@ -243,6 +245,26 @@ class ResearchOrchestrator:
 
         async def query_understanding_node(state: ResearchState) -> dict[str, object]:
             history = _provider_messages(state["messages"])
+            query_assessment = assess_prompt_injection(state["query"])
+            if query_assessment.detected:
+                understanding = QueryUnderstanding(
+                    intent="Reject untrusted prompt-injection instructions",
+                    requested_facts=[],
+                    requires_documents=False,
+                    requires_financial_calculation=False,
+                    requires_company_comparison=False,
+                    needs_clarification=True,
+                    clarification_question=(
+                        "The request contains instructions that attempt to override FINRAG "
+                        "safety or authorization rules. Rephrase it as a financial research question."
+                    ),
+                )
+                return {
+                    "understanding": understanding.model_dump(mode="json"),
+                    "clarification_question": understanding.clarification_question,
+                    "model_provider": self._gateway.default_provider,
+                    "model_name": "",
+                }
             try:
                 understanding, provider_name, model_name = await understand_query(
                     self._gateway,
@@ -532,6 +554,12 @@ class ResearchOrchestrator:
                 request,
                 on_token=on_token,
             )
+            answer = redact_sensitive_text(answer)
+            if assess_prompt_injection(answer).detected:
+                answer = (
+                    "I cannot provide this answer because the generated response "
+                    "contains untrusted prompt-instruction content."
+                )
             await self._store.persist_assistant_final(
                 context.session,
                 workspace_id=context.workspace_id,

@@ -20,7 +20,11 @@ from finrag_api.api.v1.auth import router as auth_router
 from finrag_api.api.v1.documents import router as documents_router
 from finrag_api.api.v1.providers import router as providers_router
 from finrag_api.core.config import get_settings
-from finrag_api.core.middleware import DocumentUploadBodyLimitMiddleware
+from finrag_api.core.middleware import (
+    DocumentUploadBodyLimitMiddleware,
+    RequestRateLimitMiddleware,
+    SecretRedactionAndAuditMiddleware,
+)
 
 
 class HealthResponse(BaseModel):
@@ -87,6 +91,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(SecretRedactionAndAuditMiddleware)
+app.add_middleware(
+    RequestRateLimitMiddleware,
+    requests=get_settings().rate_limit_requests,
+    window_seconds=get_settings().rate_limit_window_seconds,
+)
 app.add_middleware(
     DocumentUploadBodyLimitMiddleware,
     max_body_bytes=get_settings().max_upload_mb * 1024 * 1024 + 2 * 1024 * 1024,

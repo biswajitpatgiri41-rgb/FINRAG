@@ -16,11 +16,11 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 8 — BM25 Hybrid Retrieval and Reranking — TESTED (live PostgreSQL, Qdrant, external embeddings, and representative benchmark corpus NOT VERIFIED)
 - [x] Phase 9 — Financial Intelligence Engine — TESTED
 - [x] Phase 10 — Agentic Reasoning and Orchestration — TESTED (SQLite; live NVIDIA, PostgreSQL, Qdrant, and durable checkpoint store NOT VERIFIED)
-- [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
-- [ ] Phase 12 — Dashboard Workspace and Research UI — NOT_STARTED
-- [ ] Phase 13 — Evaluation, Observability and Cost Tracking — NOT_STARTED
-- [ ] Phase 14 — Security and Reliability Hardening — NOT_STARTED
-- [ ] Phase 15 — Production Deployment and Operations — NOT_STARTED
+- [x] Phase 11 — Evidence Verification and Security — TESTED (SQLite and mocked ASGI; live PostgreSQL, external providers, OCR quality sources NOT VERIFIED)
+- [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
+- [ ] Phase 13 — Dashboard Workspace and Research UI — NOT_STARTED
+- [ ] Phase 14 — Evaluation, Observability and Cost Tracking — NOT_STARTED
+- [ ] Phase 15 — Production Hardening and Operations — NOT_STARTED
 
 ## Phase 1 of 15 - Repository Audit and Engineering Foundation
 
@@ -631,35 +631,85 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Live NVIDIA, PostgreSQL, Qdrant retrieval, external reranking and durable checkpoint integrations were not exercised.
   - SQLite tests cover conversation persistence; PostgreSQL JSON behavior and row-lock concurrency remain not verified.
 - **Next phase and prerequisites:**
-  - Phase 11 — Streamable HTTP and STDIO MCP Server.
-  - Prerequisites: reuse the shared orchestrator and typed tools, inject authenticated workspace context, and keep MCP execution bounded with the same services.
+  - Phase 11 — Evidence Verification and Security.
+  - Prerequisites: consume the shared evidence provenance and retrieval contracts, then add claim verification and security guardrails.
 
-## Phase 11 of 15 - Streamable HTTP and STDIO MCP Server
+## Phase 11 of 15 - Evidence Verification and Security
+
+- **Status:** TESTED
+- **Scope:** Evidence integrity, claim-to-source verification, numerical validation, prompt-injection defenses, PII/secret redaction, rate limiting and audit logging.
+- **Prerequisites:** Phase 6 document provenance, Phase 8 retrieval evidence, Phase 10 agent orchestration and existing workspace authorization.
+- **Features completed:**
+  - Added enriched citation fields for document title and document version number.
+  - Implemented canonical SQL-backed citation verification for workspace, document, version, chunk, page, content hash, table, document readiness and extraction quality.
+  - Added claim-to-evidence mappings, numerical matching, evidence confidence metadata and evidence sufficiency checks.
+  - Added deterministic warnings for unsupported numbers, contradictory observations, inconsistent units, ambiguous fiscal periods and insufficient extraction quality.
+  - Added prompt-injection detection for user queries, retrieved chunks and generated answers.
+  - Added PII and secret redaction for model-facing text and JSON API responses.
+  - Added in-memory per-client/request rate limiting and structured HTTP audit logging.
+  - Existing authenticated workspace controls, CSRF, upload limits and tool permission enforcement remain shared boundaries.
+- **Important files created or modified:**
+  - Added evidence schemas and services under `packages/finrag_core/src/finrag_core/evidence/`.
+  - Implemented guardrails under `packages/finrag_core/src/finrag_core/guardrails/`.
+  - Extended retrieval citations and repository metadata in `retrieval/schemas.py`, `retrieval/service.py` and `persistence/retrieval.py`.
+  - Added agent query/output injection defenses and citation prompt-injection rejection.
+  - Added API rate-limit, secret-redaction and audit middleware; added settings.
+  - Added `packages/finrag_core/tests/test_phase11_security_evidence.py` and API middleware tests.
+- **Architecture decisions taken:**
+  - Evidence verification is a deterministic core service backed by canonical SQL records, not an LLM judgment.
+  - Citations are not sufficient alone: numerical claim support, source readiness, hash/page/table integrity and prompt-injection assessment must pass.
+  - Retrieved text and generated text are sanitized/redacted; financial values remain deterministic and source-bound.
+  - API middleware performs process-local throttling and redaction; production must use distributed rate limiting and centralized secret-safe audit collection.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None.
+- **Tests created and executed:**
+  - Added 5 core evidence/guardrail tests and 3 API health/security tests.
+  - Focused: `uv run pytest packages/finrag_core/tests/test_phase11_security_evidence.py services/api/tests/test_health.py -q` — **8 passed**.
+  - Full suite: `uv run pytest` — **124 passed, 1 skipped, 4 warnings**. The skip is the opt-in live NVIDIA integration test.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run mypy .` — passed; no issues in 154 source files.
+  - Changed Phase 11 Python files pass Ruff format.
+  - `pnpm lint` — passed.
+  - `pnpm typecheck` — passed.
+- **Build results:**
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 225 packages resolved.
+  - `git diff --check` — passed.
+  - No frontend source changed; `pnpm build` was not run.
+- **Security issues discovered:**
+  - Prompt-injection patterns are heuristic and must not be treated as a complete classifier; retrieved text is always isolated as evidence and untrusted instructions are rejected.
+  - PII and secret redaction are best-effort pattern controls; they do not replace organization-specific DLP, data governance or production secret management.
+  - API response redaction is key/prefix based and does not replace provider-side log redaction or secret-safe telemetry configuration.
+- **Known limitations and unresolved bugs:**
+  - Rate limiting is process-local and not distributed across API replicas.
+  - Live PostgreSQL, production audit sink, external provider, OCR quality, and real uploaded-document prompt-injection scans were not exercised.
+  - Prompt-injection and PII detection are deterministic heuristic controls, not ML classifiers.
+  - There is no dedicated external claim parser; numerical claim matching is intentionally conservative and can return unsupported for ambiguous prose.
+- **Next phase and prerequisites:**
+  - Continue to Phase 12 — Streamable HTTP and STDIO MCP Server.
+  - Prerequisites: reuse the shared evidence verifier, guardrails and workspace authorization for every MCP adapter tool.
+
+## Phase 12 of 15 - Streamable HTTP and STDIO MCP Server
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Shared core services including Phase 9 calculations, Phase 3 authorization, and MCP 1.x compatibility.
+- **Prerequisites:** Shared core evidence, guardrails and authorization services; official MCP SDK compatibility.
 - **Planned scope:** Authenticated remote HTTP transport, local STDIO testing and typed MCP tools.
 
-## Phase 12 of 15 - Dashboard Workspace and Research UI
+## Phase 13 of 15 - Dashboard Workspace and Research UI
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phases 3-11 and stable frontend API contracts.
+- **Prerequisites:** Phases 3-12 and stable frontend API contracts.
 - **Planned scope:** Login/workspace shell, upload/status UI, research chat, source viewer, history and inline citations.
 
-## Phase 13 of 15 - Evaluation, Observability and Cost Tracking
+## Phase 14 of 15 - Evaluation, Observability and Cost Tracking
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Retrieval and research implementations from Phases 6-10.
+- **Prerequisites:** Retrieval and research implementations from Phases 6-12.
 - **Planned scope:** RAGAS, Recall@K/MRR/faithfulness/citation metrics, latency percentiles, usage and cost reporting.
 
-## Phase 14 of 15 - Security and Reliability Hardening
+## Phase 15 of 15 - Production Hardening and Operations
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phases 2-13.
-- **Planned scope:** Guardrails, load/reliability tests, security review, and production-readiness checks.
-
-## Phase 15 of 15 - Production Deployment and Operations
-
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 14 security/reliability gates.
-- **Planned scope:** Deployment configuration, operational runbooks, service monitoring, backups, and release validation.
+- **Prerequisites:** Phases 2-14.
+- **Planned scope:** Security/load hardening, deployment configuration, operational runbooks, service monitoring, backups and release validation.

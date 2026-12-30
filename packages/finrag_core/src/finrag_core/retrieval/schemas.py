@@ -64,6 +64,8 @@ class RetrievalRequest(BaseModel):
 class EvidenceCitation(BaseModel):
     document_id: UUID
     document_version_id: UUID
+    document_title: str = Field(default="document", min_length=1, max_length=500)
+    document_version: int = Field(default=1, ge=1)
     chunk_id: UUID
     page_number: int = Field(ge=1)
     source_table_id: UUID | None = None
