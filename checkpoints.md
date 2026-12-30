@@ -13,7 +13,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
 - [x] Phase 6 — PDF and Table Provenance Pipeline — TESTED (SQLite; live PostgreSQL, Docling, and Tesseract OCR NOT VERIFIED)
 - [x] Phase 7 — Embeddings and Qdrant Indexing — TESTED (live PostgreSQL, Qdrant, NVIDIA embeddings, and local model execution NOT VERIFIED)
-- [ ] Phase 8 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
+- [x] Phase 8 — BM25 Hybrid Retrieval and Reranking — TESTED (live PostgreSQL, Qdrant, external embeddings, and representative benchmark corpus NOT VERIFIED)
 - [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
 - [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
 - [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
@@ -466,9 +466,59 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 8 of 15 - BM25 Hybrid Retrieval and Reranking
 
-- **Status:** NOT_STARTED
+- **Status:** TESTED (SQLite and mocked vector/reranker interfaces; live PostgreSQL, Qdrant, external embeddings, and representative benchmark corpus NOT VERIFIED)
 - **Prerequisites:** Phase 7 vector indexing.
 - **Planned scope:** BM25, rank fusion, cross-encoder reranking and retrieval metrics.
+- **Features completed:**
+  - Added Unicode NFKC/whitespace query normalization, query-mode embeddings, workspace BM25 retrieval, Qdrant dense search, and strict metadata filters for document/version/table/page/source type/section. Missing vector collections fail explicitly rather than being created on search.
+  - Added workspace authorization before database/vector access. Resolved Qdrant IDs against canonical SQL chunks from ready, non-deleted documents; stale, cross-workspace, or filtered-out vector points are discarded.
+  - Added Reciprocal Rank Fusion, chunk-ID deduplication, configurable candidate/top-K limits, BM25 term-coverage and dense-similarity thresholds, and explicit insufficient-evidence responses.
+  - Added optional local cross-encoder reranking with validated sigmoid relevance scores, source citation preservation, bounded context assembly, and per-stage retrieval diagnostics.
+  - Added a labeled-query benchmark harness comparing BM25, dense, hybrid, and hybrid-plus-reranking; it reports Recall@1/3/5/10, MRR, retrieval latency excluding reranking, and reranking latency.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/embeddings/service.py`
+  - `packages/finrag_core/src/finrag_core/persistence/retrieval.py`
+  - `packages/finrag_core/src/finrag_core/retrieval/bm25.py`
+  - `packages/finrag_core/src/finrag_core/retrieval/vector_search.py`
+  - New `packages/finrag_core/src/finrag_core/retrieval/schemas.py`
+  - New `packages/finrag_core/src/finrag_core/retrieval/service.py`
+  - New `packages/finrag_core/src/finrag_core/retrieval/reranking.py`
+  - New `packages/finrag_core/src/finrag_core/retrieval/benchmark.py`
+  - New `packages/finrag_core/tests/test_retrieval.py`
+  - New `docs/RETRIEVAL.md`; updated `docs/INDEXING_PIPELINE.md`, `docs/MCP_SPECIFICATION.md`, `README.md`, and this checkpoint.
+- **Architecture decisions taken:**
+  - Retrieval business logic remains in `finrag_core`; API/MCP adapters are not introduced in this phase and must pass the backend-authenticated user identity when wired in their scheduled phases.
+  - PostgreSQL is the canonical source for text and citations. Dense results are revalidated against workspace-authorized ready chunks before returning.
+  - RRF uses rank constant 60. BM25 relevance threshold means distinct query-term coverage; dense threshold is normalized cosine score; post-reranking threshold is sigmoid probability. Default threshold is 0.15.
+  - BM25 currently loads a bounded workspace corpus in memory per request (default cap 50,000 chunks); larger workspaces fail explicitly rather than producing partial results.
+  - Benchmark metrics are macro-averaged over supplied human-labeled relevant chunk IDs; the benchmark requests top 10 for Recall@10.
+- **Dependencies added or changed:** None. Reused the existing `rank-bm25`, HTTPX, and optional `sentence-transformers` dependencies.
+- **Database migrations added:** None.
+- **Tests created and executed:**
+  - Added SQLite-backed retrieval tests for BM25/dense/hybrid fusion, duplicate vector results, query embedding mode, canonical citations/context, workspace authorization, ready-state and metadata filtering, insufficient evidence, relevance thresholds, reranker ordering/validation, Qdrant filter construction and missing-collection handling, query normalization, and benchmark metrics.
+  - Exact full-suite result: `uv run pytest` — **87 passed, 1 skipped, 5 warnings**. The skip is the existing opt-in live-provider test. Warnings are the existing Starlette `httpx` deprecation and SQLite/Alembic expression-index reflection warnings.
+  - No representative FINRAG labeled dataset or live search service was available; benchmark accuracy/latency against production data is NOT VERIFIED.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run mypy .` — passed; no issues in 146 source files.
+  - `uv run ruff format --check` for all 10 changed Python files — passed.
+  - `git diff --check` — passed.
+- **Build results:**
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 225 packages resolved.
+  - No frontend or dependency manifests changed; frontend lint, type-check, and build were not run.
+- **Security issues discovered:**
+  - Workspace authorization precedes retrieval. SQL and Qdrant filters both scope results to the authorized workspace; canonical chunk resolution rejects stale or foreign vector IDs.
+  - Query text is not logged. Documentation warns that NVIDIA query embeddings transmit normalized query text to NVIDIA; use local embeddings when data cannot leave the deployment.
+  - Retrieved document text remains untrusted input; no LLM answer-generation behavior was added.
+- **Known limitations and unresolved bugs:**
+  - Live PostgreSQL/Qdrant/NVIDIA/local-model integration and representative benchmark metrics remain NOT VERIFIED.
+  - Retrieval is provided as a shared core service; no HTTP search route or MCP tool is exposed yet. Wire adapters in their scheduled phases.
+  - In-memory BM25 rebuilding is bounded but may add latency and memory use; persistent incremental lexical indexing remains a scale improvement.
+  - Relevance thresholds are configurable but need calibration against a representative, human-labeled FINRAG corpus.
+- **Next phase and prerequisites:**
+  - Phase 9 — LangGraph Research Orchestration.
+  - Prerequisites: use the shared retrieval/provider services, preserve the returned evidence citations, bound tool loops, and keep deterministic financial calculations outside the LLM.
 
 ## Phase 9 of 15 - LangGraph Research Orchestration
 

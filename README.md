@@ -9,9 +9,11 @@ foundations plus authenticated document upload, private local storage, and
 workspace-scoped document APIs. PDF extraction, structure-aware chunking,
 embedding adapters, Qdrant indexing, and BM25 chunk preparation are implemented
 in the shared core and worker. Hybrid retrieval, research workflows, MCP tools,
-and the dashboard are not yet implemented or production-ready. Live PostgreSQL,
-Qdrant, NVIDIA embeddings, and local model execution still require deployment
-validation.
+workspace authorization, citations, insufficient-evidence handling, and
+optional cross-encoder reranking are implemented in the shared core. Research
+workflows, MCP tools, and the dashboard are not yet implemented or
+production-ready. Live PostgreSQL, Qdrant, NVIDIA embeddings, and local model
+execution still require deployment validation.
 
 ## Repository layout
 
@@ -82,3 +84,5 @@ Document upload routes, limits, retention, and the current worker boundary are
 described in `docs/DOCUMENT_UPLOAD.md`.
 Embedding configuration, collection isolation, retries, and re-indexing are
 described in `docs/INDEXING_PIPELINE.md`.
+Retrieval filters, relevance thresholds, citations, diagnostics, and benchmark
+usage are described in `docs/RETRIEVAL.md`.

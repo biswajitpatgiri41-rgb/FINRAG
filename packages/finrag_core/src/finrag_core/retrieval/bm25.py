@@ -30,6 +30,8 @@ class BM25Document:
 class BM25Hit:
     document: BM25Document
     score: float
+    matched_terms: int
+    lexical_coverage: float
 
 
 class BM25Index:
@@ -40,7 +42,7 @@ class BM25Index:
             raise ValueError("BM25 index cannot contain chunks from another workspace")
         self.workspace_id = workspace_id
         self.documents = tuple(documents)
-        self._tokens = []
+        self._tokens: list[list[str]] = []
         for document in documents:
             persisted_tokens = document.metadata.get("bm25_tokens")
             tokens = (
@@ -58,11 +60,23 @@ class BM25Index:
             raise ValueError("query must not be empty")
         if limit < 1:
             raise ValueError("limit must be positive")
-        scores = self._index.get_scores(tokenize(query))
+        query_terms = set(tokenize(query))
+        if not query_terms:
+            return []
+        scores = self._index.get_scores(list(query_terms))
         ranked = sorted(
             enumerate(scores),
             key=lambda result: (-float(result[1]), result[0]),
-        )[:limit]
+        )
         return [
-            BM25Hit(document=self.documents[index], score=float(score)) for index, score in ranked
-        ]
+            BM25Hit(
+                document=self.documents[index],
+                score=float(score),
+                matched_terms=len(query_terms.intersection(self._tokens[index])),
+                lexical_coverage=(
+                    len(query_terms.intersection(self._tokens[index])) / len(query_terms)
+                ),
+            )
+            for index, score in ranked
+            if query_terms.intersection(self._tokens[index])
+        ][:limit]

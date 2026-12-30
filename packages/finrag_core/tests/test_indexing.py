@@ -25,9 +25,11 @@ from finrag_core.providers.errors import (
     ProviderUnavailableError,
 )
 from finrag_core.retrieval.bm25 import BM25Document, BM25Index
+from finrag_core.retrieval.schemas import RetrievalFilters
 from finrag_core.retrieval.vector_search import (
     QdrantVectorIndex,
     VectorDimensionMismatchError,
+    VectorIndexError,
     VectorPoint,
 )
 from pydantic import SecretStr
@@ -459,6 +461,32 @@ async def test_qdrant_rejects_existing_collection_dimension_mismatch() -> None:
     with pytest.raises(VectorDimensionMismatchError, match="expected 2"):
         await index.ensure_collection(space)
     await index.aclose()
+
+
+@pytest.mark.asyncio
+async def test_qdrant_search_does_not_create_missing_collection() -> None:
+    requests: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request.method)
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    index = QdrantVectorIndex(url="http://localhost:6333", client=client)
+    try:
+        with pytest.raises(VectorIndexError, match="complete document indexing"):
+            await index.search(
+                EmbeddingSpace(provider="test", model="missing", dimension=2),
+                [0.5, 0.5],
+                workspace_id=WORKSPACE_ID,
+                filters=RetrievalFilters(),
+                limit=5,
+            )
+    finally:
+        await index.aclose()
+        await client.aclose()
+
+    assert requests == ["GET"]
 
 
 def test_qdrant_requires_tls_for_api_keys_on_remote_hosts() -> None:

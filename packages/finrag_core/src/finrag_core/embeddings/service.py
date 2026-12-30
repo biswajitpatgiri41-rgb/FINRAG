@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from finrag_core.providers.embeddings import EmbeddingProvider
+from finrag_core.providers.embeddings import EmbeddingInputType, EmbeddingProvider
 
 
 class EmbeddingSpace(BaseModel):
@@ -43,13 +43,23 @@ class EmbeddingBatchService:
     def space(self) -> EmbeddingSpace | None:
         return self._space
 
-    async def embed_documents(self, texts: Sequence[str]) -> EmbeddedBatch:
+    async def embed_query(self, text: str) -> EmbeddedBatch:
+        if not text.strip():
+            raise ValueError("query text must not be empty")
+        return await self.embed_documents([text], input_type="query")
+
+    async def embed_documents(
+        self,
+        texts: Sequence[str],
+        *,
+        input_type: EmbeddingInputType = "document",
+    ) -> EmbeddedBatch:
         vectors: list[list[float]] = []
         token_count = 0
         has_token_count = False
         latency_ms = 0.0
         space: EmbeddingSpace | None = None
-        async for batch in self.iter_embed_documents(texts):
+        async for batch in self.iter_embed_documents(texts, input_type=input_type):
             vectors.extend(batch.vectors)
             space = batch.space
             latency_ms += batch.latency_ms
@@ -68,6 +78,8 @@ class EmbeddingBatchService:
     async def iter_embed_documents(
         self,
         texts: Sequence[str],
+        *,
+        input_type: EmbeddingInputType = "document",
     ) -> AsyncIterator[EmbeddedBatch]:
         if not texts:
             raise ValueError("At least one document text is required")
@@ -75,7 +87,7 @@ class EmbeddingBatchService:
 
         for offset in range(0, len(texts), self.batch_size):
             batch = texts[offset : offset + self.batch_size]
-            response = await self.provider.embed(batch, input_type="document")
+            response = await self.provider.embed(batch, input_type=input_type)
             if len(response.vectors) != len(batch):
                 raise ValueError("Embedding provider returned a different number of vectors")
             batch_dimension: int | None = None

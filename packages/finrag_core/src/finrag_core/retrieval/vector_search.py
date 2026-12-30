@@ -3,6 +3,7 @@
 import asyncio
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import quote, urlsplit
 from uuid import UUID
@@ -11,6 +12,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from finrag_core.embeddings.service import EmbeddingSpace
+from finrag_core.retrieval.schemas import RetrievalFilters
 
 
 class VectorIndexError(RuntimeError):
@@ -19,6 +21,12 @@ class VectorIndexError(RuntimeError):
 
 class VectorDimensionMismatchError(VectorIndexError):
     pass
+
+
+@dataclass(frozen=True)
+class VectorSearchHit:
+    chunk_id: UUID
+    score: float
 
 
 class VectorPoint(BaseModel):
@@ -137,6 +145,29 @@ class QdrantVectorIndex:
                 )
             else:
                 return name
+        self._validate_collection_response(name, response, space)
+        return name
+
+    async def _existing_collection(self, space: EmbeddingSpace) -> str:
+        name = self.collection_name(space)
+        response = await self._request(
+            "GET",
+            f"/collections/{quote(name, safe='')}",
+            allow_not_found=True,
+        )
+        if response.status_code == 404:
+            raise VectorIndexError(
+                "Embedding-space collection does not exist; complete document indexing first"
+            )
+        self._validate_collection_response(name, response, space)
+        return name
+
+    def _validate_collection_response(
+        self,
+        name: str,
+        response: httpx.Response,
+        space: EmbeddingSpace,
+    ) -> None:
         try:
             body = response.json()
             vectors = body["result"]["config"]["params"]["vectors"]
@@ -148,7 +179,6 @@ class QdrantVectorIndex:
                 f"Collection {name} has dimension {dimension}, expected {space.dimension}; "
                 "use a new embedding-space collection and re-index"
             )
-        return name
 
     async def upsert(
         self,
@@ -188,6 +218,52 @@ class QdrantVectorIndex:
                 ]
             },
         )
+
+    async def search(
+        self,
+        space: EmbeddingSpace,
+        query_vector: Sequence[float],
+        *,
+        workspace_id: UUID,
+        filters: RetrievalFilters,
+        limit: int,
+    ) -> list[VectorSearchHit]:
+        if len(query_vector) != space.dimension:
+            raise VectorDimensionMismatchError(
+                f"Query vector has dimension {len(query_vector)}, expected {space.dimension}"
+            )
+        if any(not math.isfinite(value) for value in query_vector):
+            raise VectorIndexError("Query vector contains a non-finite value")
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        name = await self._existing_collection(space)
+        response = await self._request(
+            "POST",
+            f"/collections/{quote(name, safe='')}/points/query",
+            json={
+                "query": list(query_vector),
+                "filter": self._search_filter(workspace_id, filters),
+                "limit": limit,
+                "with_payload": False,
+                "with_vector": False,
+            },
+        )
+        try:
+            points = response.json()["result"]["points"]
+            if not isinstance(points, list):
+                raise TypeError("Qdrant query result is not a list")
+            hits: list[VectorSearchHit] = []
+            for point in points:
+                if not isinstance(point, dict):
+                    raise TypeError("Qdrant returned an invalid point")
+                chunk_id = UUID(str(point["id"]))
+                score = float(point["score"])
+                if not math.isfinite(score):
+                    raise ValueError("Qdrant returned a non-finite score")
+                hits.append(VectorSearchHit(chunk_id=chunk_id, score=score))
+            return hits
+        except (ValueError, TypeError, KeyError) as exc:
+            raise VectorIndexError("Qdrant returned an invalid vector search response") from exc
 
     async def delete_document_version(
         self,
@@ -247,6 +323,29 @@ class QdrantVectorIndex:
     @staticmethod
     def _match(key: str, value: UUID) -> dict[str, object]:
         return {"key": key, "match": {"value": str(value)}}
+
+    @staticmethod
+    def _search_filter(workspace_id: UUID, filters: RetrievalFilters) -> dict[str, object]:
+        must: list[dict[str, object]] = [
+            {"key": "workspace_id", "match": {"value": str(workspace_id)}}
+        ]
+        for key, identifiers in (
+            ("document_id", filters.document_ids),
+            ("document_version_id", filters.document_version_ids),
+            ("source_table_id", filters.source_table_ids),
+            ("source_type", filters.source_types),
+            ("section", filters.sections),
+        ):
+            if identifiers:
+                must.append({"key": key, "match": {"any": [str(item) for item in identifiers]}})
+        page_range: dict[str, int] = {}
+        if filters.page_number_from is not None:
+            page_range["gte"] = filters.page_number_from
+        if filters.page_number_to is not None:
+            page_range["lte"] = filters.page_number_to
+        if page_range:
+            must.append({"key": "page_number", "range": page_range})
+        return {"must": must}
 
     @staticmethod
     def _vector_dimension(vectors: object) -> int:

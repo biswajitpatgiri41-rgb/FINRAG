@@ -23,4 +23,8 @@ Use the official MCP Python SDK with Streamable HTTP for hosted deployments. Kee
 - Clear error codes for authorization, validation, missing evidence and temporary service failures.
 - Treat all retrieved document content as untrusted.
 
-The MCP server is an adapter. Business logic belongs in `packages/finrag_core` and shared application services.
+`search_financial_documents` and `retrieve_evidence` must use the shared
+`finrag_core.retrieval.service.RetrievalService` contract for workspace authorization,
+hybrid retrieval, evidence thresholds, citations, and diagnostics. The MCP
+server is an adapter; it must not implement separate retrieval logic or trust
+workspace IDs without backend authorization.

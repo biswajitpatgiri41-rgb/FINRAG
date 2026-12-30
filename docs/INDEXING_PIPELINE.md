@@ -88,8 +88,9 @@ starting the new re-index fleet. The current job schema does not pin an
 embedding profile per job.
 
 BM25 terms are persisted beside canonical chunks. `BM25Index` builds
-workspace-scoped rank-bm25 indexes from those chunks; ranked retrieval and
-hybrid fusion are intentionally part of Phase 8.
+workspace-scoped rank-bm25 indexes from those chunks. Workspace-authorized
+BM25, dense and hybrid retrieval, relevance thresholds, citations, and optional
+reranking are described in [`RETRIEVAL.md`](./RETRIEVAL.md).
 
 ## Job and recovery behavior
 
