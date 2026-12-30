@@ -10,6 +10,8 @@ from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIn
 from finrag_core.documents.storage import LocalDocumentStorage
 from finrag_core.embeddings.service import EmbeddingBatchService
 from finrag_core.ingestion import DoclingAnalyzer, PDFExtractionSettings, TesseractOCR
+from finrag_core.logging import configure_logging
+from finrag_core.observability import configure_telemetry
 from finrag_core.persistence.database import Database
 from finrag_core.providers.embeddings import (
     EmbeddingProvider,
@@ -149,8 +151,16 @@ async def run_worker() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
-    asyncio.run(run_worker())
+    configure_logging()
+    telemetry_runtime = configure_telemetry(
+        service_name="finrag-worker",
+        endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
+    )
+    try:
+        asyncio.run(run_worker())
+    finally:
+        if telemetry_runtime is not None:
+            telemetry_runtime.shutdown()
 
 
 if __name__ == "__main__":

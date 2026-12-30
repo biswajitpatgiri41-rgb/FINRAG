@@ -10,6 +10,8 @@ from finrag_core.authentication.service import AuthenticationService
 from finrag_core.documents.jobs import DocumentJobLifecycle
 from finrag_core.documents.service import DocumentService
 from finrag_core.documents.storage import LocalDocumentStorage
+from finrag_core.evaluation.cost_tracking import PricingCatalog
+from finrag_core.observability import configure_telemetry
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
 from finrag_core.providers.nvidia import NvidiaChatProvider, NvidiaProviderConfig
 from finrag_core.providers.registry import ProviderRegistry
@@ -20,12 +22,15 @@ from starlette.responses import JSONResponse
 from finrag_api.api.v1.auth import router as auth_router
 from finrag_api.api.v1.documents import router as documents_router
 from finrag_api.api.v1.providers import router as providers_router
+from finrag_api.api.v1.usage import router as usage_router
 from finrag_api.core.config import get_settings
+from finrag_api.core.logging import configure_logging
 from finrag_api.core.middleware import (
     DocumentUploadBodyLimitMiddleware,
     RequestRateLimitMiddleware,
     SecretRedactionAndAuditMiddleware,
 )
+from finrag_api.core.observability import RequestObservabilityMiddleware
 
 mcp_runtime = MCPRuntime()
 
@@ -43,6 +48,12 @@ class ReadinessResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    configure_logging()
+    telemetry_runtime = configure_telemetry(
+        service_name="finrag-api",
+        endpoint=settings.otel_exporter_otlp_endpoint,
+    )
+    pricing_catalog = PricingCatalog.load(settings.model_pricing_file)
     database: Database | None = None
     provider_registry = ProviderRegistry()
     document_service: DocumentService | None = None
@@ -76,13 +87,13 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.authentication_service = authentication_service
         application.state.provider_registry = provider_registry
         application.state.document_service = document_service
+        application.state.model_pricing_catalog = pricing_catalog
         application.state.mcp_runtime = mcp_runtime
         mcp_runtime.database = database
         mcp_runtime.authentication = authentication_service
         mcp_runtime.document_service = document_service
         application.state.document_job_lifecycle = DocumentJobLifecycle()
-        async with mcp_http_app.router.lifespan_context(mcp_http_app):
-            yield
+        yield
     finally:
         try:
             await provider_registry.aclose()
@@ -95,11 +106,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 application.state.authentication_service = None
                 application.state.provider_registry = None
                 application.state.document_service = None
+                application.state.model_pricing_catalog = None
                 application.state.mcp_runtime = None
                 mcp_runtime.database = None
                 mcp_runtime.authentication = None
                 mcp_runtime.document_service = None
                 application.state.document_job_lifecycle = None
+                if telemetry_runtime is not None:
+                    telemetry_runtime.shutdown()
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
@@ -118,11 +132,14 @@ app.add_middleware(
     allow_origins=[get_settings().web_origin.rstrip("/")],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Correlation-ID"],
+    expose_headers=["X-Correlation-ID"],
 )
+app.add_middleware(RequestObservabilityMiddleware)
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(providers_router, prefix="/api/v1")
+app.include_router(usage_router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)

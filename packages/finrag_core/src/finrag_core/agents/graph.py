@@ -9,6 +9,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
 
@@ -32,8 +33,15 @@ from finrag_core.agents.tools import (
     ResearchExecutionContext,
     ResearchToolRegistry,
 )
+from finrag_core.evaluation.cost_tracking import ModelUsageRecorder, PricingCatalog
 from finrag_core.guardrails.pii_redaction import redact_sensitive_text
 from finrag_core.guardrails.prompt_injection import assess_prompt_injection
+from finrag_core.observability import (
+    bind_model_usage_recorder,
+    current_correlation_id,
+    reset_model_usage_recorder,
+    tracer,
+)
 from finrag_core.providers.base import (
     ChatMessage,
     ChatRequest,
@@ -95,12 +103,18 @@ class ResearchOrchestrator:
         conversation_store: ResearchConversationStore | None = None,
         checkpointer: BaseCheckpointSaver | None = None,
         limits: ResearchLimits | None = None,
+        pricing_catalog: PricingCatalog | None = None,
     ) -> None:
         self._gateway = gateway
         self._tools = tools
         self._store = conversation_store or ResearchConversationStore()
         self._checkpointer = checkpointer or InMemorySaver()
         self._limits = limits or ResearchLimits()
+        self._pricing_catalog = pricing_catalog or PricingCatalog(
+            schema_version=1,
+            updated_at=datetime.now(UTC),
+            prices=[],
+        )
 
     async def run(
         self,
@@ -152,15 +166,33 @@ class ResearchOrchestrator:
             on_token=on_token,
         )
         config = _thread_config(turn.conversation_id)
-        try:
-            state = await asyncio.wait_for(
-                graph.ainvoke(initial_state, config),
-                timeout=self._workflow_timeout(),
+        usage_token = bind_model_usage_recorder(
+            ModelUsageRecorder(
+                session,
+                workspace_id=workspace_id,
+                conversation_session_id=turn.conversation_id,
+                pricing=self._pricing_catalog,
             )
-        except TimeoutError as error:
-            raise ResearchModelTimeoutError(
-                "Research workflow exceeded its time budget."
-            ) from error
+        )
+        try:
+            with tracer().start_as_current_span("research.run") as span:
+                span.set_attribute("finrag.workspace_id", str(workspace_id))
+                span.set_attribute("finrag.conversation_id", str(turn.conversation_id))
+                correlation_id = current_correlation_id()
+                if correlation_id is not None:
+                    span.set_attribute("finrag.correlation_id", correlation_id)
+                try:
+                    state = await asyncio.wait_for(
+                        graph.ainvoke(initial_state, config),
+                        timeout=self._workflow_timeout(),
+                    )
+                except TimeoutError as error:
+                    span.set_attribute("error.type", type(error).__name__)
+                    raise ResearchModelTimeoutError(
+                        "Research workflow exceeded its time budget."
+                    ) from error
+        finally:
+            reset_model_usage_recorder(usage_token)
         return await self._result(
             graph,
             _as_research_state(state),
@@ -196,13 +228,33 @@ class ResearchOrchestrator:
             on_token=on_token,
         )
         config = _thread_config(conversation_id)
-        try:
-            state = await asyncio.wait_for(
-                graph.ainvoke(None, config),
-                timeout=self._workflow_timeout(),
+        usage_token = bind_model_usage_recorder(
+            ModelUsageRecorder(
+                session,
+                workspace_id=workspace_id,
+                conversation_session_id=conversation_id,
+                pricing=self._pricing_catalog,
             )
-        except TimeoutError as error:
-            raise ResearchModelTimeoutError("Resumed research exceeded its time budget.") from error
+        )
+        try:
+            with tracer().start_as_current_span("research.resume") as span:
+                span.set_attribute("finrag.workspace_id", str(workspace_id))
+                span.set_attribute("finrag.conversation_id", str(conversation_id))
+                correlation_id = current_correlation_id()
+                if correlation_id is not None:
+                    span.set_attribute("finrag.correlation_id", correlation_id)
+                try:
+                    state = await asyncio.wait_for(
+                        graph.ainvoke(None, config),
+                        timeout=self._workflow_timeout(),
+                    )
+                except TimeoutError as error:
+                    span.set_attribute("error.type", type(error).__name__)
+                    raise ResearchModelTimeoutError(
+                        "Resumed research exceeded its time budget."
+                    ) from error
+        finally:
+            reset_model_usage_recorder(usage_token)
         return await self._result(
             graph,
             _as_research_state(state),

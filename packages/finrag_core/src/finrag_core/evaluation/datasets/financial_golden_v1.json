@@ -1,0 +1,142 @@
+{
+  "dataset_name": "finrag-synthetic-financial-golden",
+  "version": "1.0.0",
+  "license": "CC0-1.0",
+  "description": "Original synthetic company disclosures created for FINRAG evaluation.",
+  "documents": [
+    {
+      "document_id": "11111111-1111-4111-8111-111111111111",
+      "document_version": 1,
+      "title": "Northstar Fictional Analytics - Synthetic Annual Report FY2025",
+      "synthetic": true,
+      "pages": [
+        {
+          "page_number": 3,
+          "chunks": [
+            {
+              "chunk_id": "11111111-1111-4111-8111-111111111113",
+              "text": "Northstar Fictional Analytics reported consolidated revenue of 500 crore for FY2024 and 650 crore for FY2025. Revenue increased by 30 percent year over year."
+            }
+          ]
+        },
+        {
+          "page_number": 6,
+          "chunks": [
+            {
+              "chunk_id": "11111111-1111-4111-8111-111111111116",
+              "text": "For FY2025, Northstar Fictional Analytics reported consolidated operating income of 130 crore on revenue of 650 crore. The figures use Indian rupees and the crore unit."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "document_id": "22222222-2222-4222-8222-222222222222",
+      "document_version": 1,
+      "title": "Harbor Fictional Systems - Synthetic Annual Report FY2025",
+      "synthetic": true,
+      "pages": [
+        {
+          "page_number": 4,
+          "chunks": [
+            {
+              "chunk_id": "22222222-2222-4222-8222-222222222224",
+              "text": "Harbor Fictional Systems reported consolidated revenue of 420 million USD for FY2025. This amount is reported in USD millions and is not converted to another currency."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "northstar-revenue-growth-fy2025",
+      "question": "What was Northstar Fictional Analytics revenue in FY2025 and how much did it grow year over year?",
+      "expected_answer": "Consolidated revenue was INR 650 crore in FY2025, up 30 percent from 500 crore in FY2024.",
+      "expected_numbers": [
+        {
+          "metric": "revenue",
+          "value": "650",
+          "unit": "crore",
+          "currency": "INR",
+          "period": "FY2025"
+        },
+        {
+          "metric": "revenue_growth",
+          "value": "30",
+          "unit": "percent",
+          "period": "FY2025"
+        }
+      ],
+      "expected_sources": [
+        {
+          "document_id": "11111111-1111-4111-8111-111111111111",
+          "document_version": 1,
+          "page_number": 3
+        }
+      ],
+      "expected_evidence_passages": [
+        "Northstar Fictional Analytics reported consolidated revenue of 500 crore for FY2024 and 650 crore for FY2025. Revenue increased by 30 percent year over year."
+      ],
+      "evidence_sufficient": true
+    },
+    {
+      "case_id": "northstar-operating-margin-fy2025",
+      "question": "What was Northstar Fictional Analytics operating margin in FY2025?",
+      "expected_answer": "Operating margin was 20 percent: operating income of 130 crore divided by revenue of 650 crore.",
+      "expected_numbers": [
+        {
+          "metric": "operating_margin",
+          "value": "20",
+          "unit": "percent",
+          "period": "FY2025"
+        }
+      ],
+      "expected_sources": [
+        {
+          "document_id": "11111111-1111-4111-8111-111111111111",
+          "document_version": 1,
+          "page_number": 6
+        }
+      ],
+      "expected_evidence_passages": [
+        "For FY2025, Northstar Fictional Analytics reported consolidated operating income of 130 crore on revenue of 650 crore. The figures use Indian rupees and the crore unit."
+      ],
+      "evidence_sufficient": true
+    },
+    {
+      "case_id": "harbor-revenue-fy2025",
+      "question": "What was Harbor Fictional Systems revenue in FY2025?",
+      "expected_answer": "Consolidated revenue was 420 million USD in FY2025.",
+      "expected_numbers": [
+        {
+          "metric": "revenue",
+          "value": "420",
+          "unit": "million",
+          "currency": "USD",
+          "period": "FY2025"
+        }
+      ],
+      "expected_sources": [
+        {
+          "document_id": "22222222-2222-4222-8222-222222222222",
+          "document_version": 1,
+          "page_number": 4
+        }
+      ],
+      "expected_evidence_passages": [
+        "Harbor Fictional Systems reported consolidated revenue of 420 million USD for FY2025. This amount is reported in USD millions and is not converted to another currency."
+      ],
+      "evidence_sufficient": true
+    },
+    {
+      "case_id": "unsupported-dividend-question",
+      "question": "What cash dividend per share did Northstar declare for FY2025?",
+      "expected_answer": "The supplied synthetic reports do not state a FY2025 cash dividend per share.",
+      "expected_numbers": [],
+      "expected_sources": [],
+      "expected_evidence_passages": [],
+      "evidence_sufficient": false
+    }
+  ]
+}

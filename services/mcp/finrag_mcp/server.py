@@ -30,6 +30,7 @@ from finrag_core.authentication.workspaces import (
 from finrag_core.documents.errors import DocumentNotFoundError
 from finrag_core.documents.service import DocumentService
 from finrag_core.guardrails.pii_redaction import redact_sensitive_text
+from finrag_core.observability import record_tool_call, tracer
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import AuditEvent
 from mcp.server.auth.middleware.auth_context import AuthContextMiddleware, get_access_token
@@ -40,6 +41,7 @@ from mcp.server.auth.middleware.bearer_auth import (
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from opentelemetry.trace import Status, StatusCode
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.applications import Starlette
@@ -227,16 +229,41 @@ def create_mcp_server(runtime: MCPRuntime) -> FastMCP:
                 conversation_id=turn.conversation_id,
                 tool_history=previous_records,
             )
-            try:
-                parsed = argument_model.model_validate(arguments.model_dump())
-                record = await runtime.tool_registry.execute(
-                    execution_context,
-                    tool_call_id=str(uuid4()),
-                    tool_name=CORE_TOOL_NAMES[tool_name],
-                    arguments=parsed.model_dump(mode="json"),
+            with tracer().start_as_current_span("mcp.tool") as span:
+                span.set_attribute("tool.name", tool_name)
+                span.set_attribute("finrag.transport", "mcp")
+                tool_started = time.perf_counter()
+                try:
+                    parsed = argument_model.model_validate(arguments.model_dump())
+                    record = await runtime.tool_registry.execute(
+                        execution_context,
+                        tool_call_id=str(uuid4()),
+                        tool_name=CORE_TOOL_NAMES[tool_name],
+                        arguments=parsed.model_dump(mode="json"),
+                    )
+                except (TypeError, ValueError) as error:
+                    span.set_status(Status(StatusCode.ERROR))
+                    span.set_attribute("error.type", type(error).__name__)
+                    record_tool_call(
+                        tool_name=f"mcp.{tool_name}",
+                        duration_ms=(time.perf_counter() - tool_started) * 1000,
+                        success=False,
+                    )
+                    raise ToolError("invalid_arguments") from None
+                except Exception as error:
+                    span.set_status(Status(StatusCode.ERROR))
+                    span.set_attribute("error.type", type(error).__name__)
+                    record_tool_call(
+                        tool_name=f"mcp.{tool_name}",
+                        duration_ms=(time.perf_counter() - tool_started) * 1000,
+                        success=False,
+                    )
+                    raise
+                record_tool_call(
+                    tool_name=f"mcp.{tool_name}",
+                    duration_ms=(time.perf_counter() - tool_started) * 1000,
+                    success=record.status not in {"failed", "rejected"},
                 )
-            except (TypeError, ValueError):
-                raise ToolError("invalid_arguments") from None
             result_data: dict[str, object] = (
                 record.result.model_dump(mode="json")
                 if record.result is not None

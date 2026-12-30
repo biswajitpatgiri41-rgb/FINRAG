@@ -1,12 +1,17 @@
 """Offline retrieval benchmark metrics over human-labeled evidence relevance."""
 
+import logging
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from finrag_core.evaluation.retrieval_metrics import percentile
 from finrag_core.retrieval.schemas import RetrievalMode, RetrievalResponse
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,12 @@ class RetrievalBenchmarkMetrics(BaseModel):
     mean_reciprocal_rank: float = Field(ge=0, le=1)
     retrieval_latency_ms: float = Field(ge=0)
     reranking_latency_ms: float = Field(ge=0)
+    retrieval_latency_p50_ms: float = Field(ge=0)
+    retrieval_latency_p95_ms: float = Field(ge=0)
+    retrieval_latency_p99_ms: float = Field(ge=0)
+    failure_count: int = Field(ge=0)
+    error_rate: float = Field(ge=0, le=1)
+    failure_types: dict[str, int]
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -65,8 +76,30 @@ async def evaluate_retrieval(
         reciprocal_rank_sum = 0.0
         retrieval_latency_sum = 0.0
         reranking_latency_sum = 0.0
+        retrieval_latencies: list[float] = []
+        failure_count = 0
+        failure_types: dict[str, int] = {}
         for sample in samples:
-            response = await retrieve(sample, mode, rerank, 10)
+            started = time.perf_counter()
+            try:
+                response = await retrieve(sample, mode, rerank, 10)
+            except Exception as error:  # noqa: BLE001 - record failure type and continue the benchmark
+                failure_count += 1
+                failure_type = type(error).__name__
+                failure_types[failure_type] = failure_types.get(failure_type, 0) + 1
+                logger.error(
+                    "benchmark_query_failed",
+                    extra={"event": "benchmark_query_failed", "error_code": failure_type},
+                )
+                latency = (time.perf_counter() - started) * 1000
+                retrieval_latencies.append(latency)
+                retrieval_latency_sum += latency
+                continue
+            latency = max(
+                response.diagnostics.total_latency_ms - response.diagnostics.reranking_latency_ms,
+                0.0,
+            )
+            retrieval_latencies.append(latency)
             result_ids = [item.citation.chunk_id for item in response.evidence]
             for cutoff in recall_sums:
                 found = set(result_ids[:cutoff]).intersection(sample.relevant_chunk_ids)
@@ -80,10 +113,7 @@ async def evaluate_retrieval(
                 0.0,
             )
             reranking_latency_sum += response.diagnostics.reranking_latency_ms
-            retrieval_latency_sum += max(
-                response.diagnostics.total_latency_ms - response.diagnostics.reranking_latency_ms,
-                0.0,
-            )
+            retrieval_latency_sum += latency
         denominator = len(samples)
         configuration_name = f"{mode}_with_reranking" if rerank else mode
         metrics.append(
@@ -97,6 +127,12 @@ async def evaluate_retrieval(
                 mean_reciprocal_rank=reciprocal_rank_sum / denominator,
                 retrieval_latency_ms=retrieval_latency_sum / denominator,
                 reranking_latency_ms=reranking_latency_sum / denominator,
+                retrieval_latency_p50_ms=percentile(retrieval_latencies, 0.5),
+                retrieval_latency_p95_ms=percentile(retrieval_latencies, 0.95),
+                retrieval_latency_p99_ms=percentile(retrieval_latencies, 0.99),
+                failure_count=failure_count,
+                error_rate=failure_count / denominator,
+                failure_types=failure_types,
             )
         )
     return metrics

@@ -1,0 +1,134 @@
+{
+  "report_schema_version": 1,
+  "dataset_name": "finrag-synthetic-financial-golden",
+  "dataset_version": "1.0.0",
+  "dataset_license": "CC0-1.0",
+  "synthetic_only": true,
+  "measured_at": "2026-12-30T16:11:38.600376Z",
+  "measured_configuration": "bm25_golden_v1_top_10",
+  "indexed_chunk_count": 3,
+  "labeled_query_count": 3,
+  "retrieval": {
+    "query_count": 4,
+    "recall_at_1": 0.6666666666666666,
+    "recall_at_3": 1.0,
+    "recall_at_5": 1.0,
+    "recall_at_10": 1.0,
+    "mean_reciprocal_rank": 0.8333333333333334,
+    "latency_p50_ms": 0.06960006430745125,
+    "latency_p95_ms": 0.2101000864058733,
+    "latency_p99_ms": 0.2101000864058733,
+    "error_rate": 0.0
+  },
+  "evidence_sufficiency_accuracy": 1.0,
+  "cases": [
+    {
+      "case_id": "northstar-revenue-growth-fy2025",
+      "expected_evidence_sufficient": true,
+      "retrieved_chunk_ids": [
+        "11111111-1111-4111-8111-111111111113",
+        "22222222-2222-4222-8222-222222222224",
+        "11111111-1111-4111-8111-111111111116"
+      ],
+      "retrieved_source_ids": [
+        "11111111-1111-4111-8111-111111111111:3",
+        "22222222-2222-4222-8222-222222222222:4",
+        "11111111-1111-4111-8111-111111111111:6"
+      ],
+      "evidence_sufficiency_correct": true,
+      "retrieval_latency_ms": 0.2101000864058733
+    },
+    {
+      "case_id": "northstar-operating-margin-fy2025",
+      "expected_evidence_sufficient": true,
+      "retrieved_chunk_ids": [
+        "22222222-2222-4222-8222-222222222224",
+        "11111111-1111-4111-8111-111111111116",
+        "11111111-1111-4111-8111-111111111113"
+      ],
+      "retrieved_source_ids": [
+        "22222222-2222-4222-8222-222222222222:4",
+        "11111111-1111-4111-8111-111111111111:6",
+        "11111111-1111-4111-8111-111111111111:3"
+      ],
+      "evidence_sufficiency_correct": true,
+      "retrieval_latency_ms": 0.07129996083676815
+    },
+    {
+      "case_id": "harbor-revenue-fy2025",
+      "expected_evidence_sufficient": true,
+      "retrieved_chunk_ids": [
+        "22222222-2222-4222-8222-222222222224",
+        "11111111-1111-4111-8111-111111111116",
+        "11111111-1111-4111-8111-111111111113"
+      ],
+      "retrieved_source_ids": [
+        "22222222-2222-4222-8222-222222222222:4",
+        "11111111-1111-4111-8111-111111111111:6",
+        "11111111-1111-4111-8111-111111111111:3"
+      ],
+      "evidence_sufficiency_correct": true,
+      "retrieval_latency_ms": 0.05949998740106821
+    },
+    {
+      "case_id": "unsupported-dividend-question",
+      "expected_evidence_sufficient": false,
+      "retrieved_chunk_ids": [
+        "22222222-2222-4222-8222-222222222224",
+        "11111111-1111-4111-8111-111111111116",
+        "11111111-1111-4111-8111-111111111113"
+      ],
+      "retrieved_source_ids": [
+        "22222222-2222-4222-8222-222222222222:4",
+        "11111111-1111-4111-8111-111111111111:6",
+        "11111111-1111-4111-8111-111111111111:3"
+      ],
+      "evidence_sufficiency_correct": true,
+      "retrieval_latency_ms": 0.06960006430745125
+    }
+  ],
+  "experiments": [
+    {
+      "experiment_id": "basic_vector_rag",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    },
+    {
+      "experiment_id": "bm25",
+      "status": "measured",
+      "reason": null
+    },
+    {
+      "experiment_id": "hybrid_rag",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    },
+    {
+      "experiment_id": "hybrid_reranked",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    },
+    {
+      "experiment_id": "hybrid_verified",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    },
+    {
+      "experiment_id": "single_step_rag",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    },
+    {
+      "experiment_id": "agentic_research",
+      "status": "not_run",
+      "reason": "Offline golden runner executes the BM25 arm only; live retrieval, verification, provider, and orchestration services were not supplied."
+    }
+  ],
+  "answer_quality_status": "not_run_no_generated_system_answers",
+  "limitations": [
+    "Results measure the local rank-bm25 algorithm on original synthetic passages only.",
+    "Dense, hybrid, reranking, evidence-verification, and agentic arms require live FINRAG services and were not run.",
+    "RAGAS answer-quality metrics require generated system answers and an explicitly configured evaluator; neither was used.",
+    "Latency is a single-process local measurement and is not representative of production p50/p95/p99."
+  ]
+}

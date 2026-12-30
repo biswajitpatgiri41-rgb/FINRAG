@@ -7,6 +7,7 @@ dependencies = [
   "pydantic>=2.10",
   "sqlalchemy[asyncio]>=2.0",
   "httpx>=0.28",
+  "opentelemetry-api>=1.30",
   "pypdf>=5.1",
   "rank-bm25>=0.2.2",
   "numpy>=2.1",
@@ -18,6 +19,10 @@ vectors = ["sentence-transformers>=3.3"]
 documents = ["docling>=2.15"]
 agents = ["langgraph>=0.2", "langchain-core>=0.3"]
 evaluation = ["ragas>=0.2"]
+observability = [
+  "opentelemetry-exporter-otlp-proto-http>=1.30",
+  "opentelemetry-sdk>=1.30"
+]
 
 [build-system]
 requires = ["hatchling"]

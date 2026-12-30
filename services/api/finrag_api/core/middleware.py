@@ -1,13 +1,10 @@
 """Request-body limits for multipart document uploads."""
 
 import json
-import logging
 import time
 from collections import defaultdict, deque
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
-
-logger = logging.getLogger("finrag.audit")
 
 
 class UploadRequestTooLarge(Exception):
@@ -224,14 +221,3 @@ class SecretRedactionAndAuditMiddleware:
                 return
 
         await self.app(scope, receive, audited_send)
-        method = scope.get("method", "")
-        path = scope.get("path", "")
-        logger.info(
-            "http_request_completed",
-            extra={
-                "http_method": method,
-                "http_path": path,
-                "http_status": status_code,
-                "client_ip": (scope.get("client") or ("unknown",))[0],
-            },
-        )

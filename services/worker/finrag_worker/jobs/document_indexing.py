@@ -1,9 +1,13 @@
 """Claim queued index and deletion jobs and invoke shared core services."""
 
+import time
+
 from finrag_core.documents.indexing import DocumentIndexingService
 from finrag_core.documents.status import DocumentStatus, ProcessingJobStatus
+from finrag_core.observability import record_document_job, tracer
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import Document, DocumentProcessingJob, DocumentVersion
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import select
 
 
@@ -52,6 +56,7 @@ class DocumentIndexingWorker:
                 .limit(1)
             )
             job_id = await session.scalar(cleanup_statement)
+            job_type = "document_index_delete"
             if job_id is None:
                 indexing_statement = (
                     select(DocumentProcessingJob.id)
@@ -78,7 +83,26 @@ class DocumentIndexingWorker:
                     .limit(1)
                 )
                 job_id = await session.scalar(indexing_statement)
+                job_type = "document_indexing"
             if job_id is None:
                 return False
-            await self._service.process(session, job_id)
+            started = time.perf_counter()
+            with tracer().start_as_current_span("document.indexing") as span:
+                span.set_attribute("job.type", job_type)
+                try:
+                    await self._service.process(session, job_id)
+                except Exception as error:
+                    span.set_status(Status(StatusCode.ERROR))
+                    span.set_attribute("error.type", type(error).__name__)
+                    record_document_job(
+                        job_type=job_type,
+                        duration_ms=(time.perf_counter() - started) * 1000,
+                        success=False,
+                    )
+                    raise
+                record_document_job(
+                    job_type=job_type,
+                    duration_ms=(time.perf_counter() - started) * 1000,
+                    success=True,
+                )
             return True

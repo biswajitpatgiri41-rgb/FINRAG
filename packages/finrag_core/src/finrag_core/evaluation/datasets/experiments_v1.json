@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "dataset_name": "finrag-synthetic-financial-golden",
+  "dataset_version": "1.0.0",
+  "experiments": [
+    {
+      "experiment_id": "basic_vector_rag",
+      "title": "Basic vector RAG",
+      "retrieval_mode": "dense",
+      "rerank": false,
+      "verify_evidence": false,
+      "research_strategy": "single_step",
+      "required_services": ["embedding_provider", "qdrant"]
+    },
+    {
+      "experiment_id": "bm25",
+      "title": "BM25 retrieval",
+      "retrieval_mode": "bm25",
+      "rerank": false,
+      "verify_evidence": false,
+      "research_strategy": "single_step",
+      "required_services": []
+    },
+    {
+      "experiment_id": "hybrid_rag",
+      "title": "Hybrid RAG",
+      "retrieval_mode": "hybrid",
+      "rerank": false,
+      "verify_evidence": false,
+      "research_strategy": "single_step",
+      "required_services": ["embedding_provider", "qdrant"]
+    },
+    {
+      "experiment_id": "hybrid_reranked",
+      "title": "Hybrid RAG with reranking",
+      "retrieval_mode": "hybrid",
+      "rerank": true,
+      "verify_evidence": false,
+      "research_strategy": "single_step",
+      "required_services": ["embedding_provider", "qdrant", "cross_encoder"]
+    },
+    {
+      "experiment_id": "hybrid_verified",
+      "title": "Hybrid RAG with evidence verification",
+      "retrieval_mode": "hybrid",
+      "rerank": false,
+      "verify_evidence": true,
+      "research_strategy": "single_step",
+      "required_services": ["embedding_provider", "qdrant", "postgresql"]
+    },
+    {
+      "experiment_id": "single_step_rag",
+      "title": "Single-step RAG baseline",
+      "retrieval_mode": "hybrid",
+      "rerank": false,
+      "verify_evidence": true,
+      "research_strategy": "single_step",
+      "required_services": ["embedding_provider", "qdrant", "postgresql", "model_provider"]
+    },
+    {
+      "experiment_id": "agentic_research",
+      "title": "Bounded agentic research",
+      "retrieval_mode": "hybrid",
+      "rerank": false,
+      "verify_evidence": true,
+      "research_strategy": "agentic",
+      "required_services": [
+        "embedding_provider",
+        "qdrant",
+        "postgresql",
+        "model_provider",
+        "research_tool_registry"
+      ]
+    }
+  ],
+  "comparisons": [
+    {
+      "comparison_id": "agentic_vs_single_step",
+      "baseline_experiment": "single_step_rag",
+      "candidate_experiment": "agentic_research"
+    }
+  ]
+}

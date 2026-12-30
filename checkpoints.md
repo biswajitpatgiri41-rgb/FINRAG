@@ -19,7 +19,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 11 — Evidence Verification and Security — TESTED (SQLite and mocked ASGI; live PostgreSQL, external providers, OCR quality sources NOT VERIFIED)
 - [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
 - [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (frontend lint, type-check, build, and format checks passed; live API integration NOT VERIFIED)
-- [ ] Phase 14 — Evaluation, Observability and Cost Tracking — NOT_STARTED
+- [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
 - [ ] Phase 15 — Production Hardening and Operations — NOT_STARTED
 
 ## Phase 1 of 15 - Repository Audit and Engineering Foundation
@@ -788,9 +788,66 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 14 of 15 - Evaluation, Observability and Cost Tracking
 
-- **Status:** NOT_STARTED
+- **Status:** TESTED (offline synthetic BM25 benchmark and deterministic metrics; live service and provider-backed evaluation NOT VERIFIED)
 - **Prerequisites:** Retrieval and research implementations from Phases 6-12.
-- **Planned scope:** RAGAS, Recall@K/MRR/faithfulness/citation metrics, latency percentiles, usage and cost reporting.
+- **Scope:** Add versioned synthetic evaluation data, reproducible experiment declarations, measurable local retrieval/answer metrics, provider usage/cost accounting, workspace-authorized usage reporting, privacy-safe telemetry, structured logs, and correlation IDs. This phase did not add a production research/chat API.
+- **Features completed:**
+  - Added a CC0 synthetic financial golden dataset with fictional source documents, versions, pages, passages, expected values, and an unsupported-evidence case; dataset loading validates source references and provenance.
+  - Added deterministic Recall@1/3/5/10, MRR, nearest-rank p50/p95/p99, error-rate, answer overlap, citation correctness, numeric correctness, and evidence-sufficiency metrics. Added an opt-in RAGAS adapter using caller-supplied evaluator objects.
+  - Declared reproducible vector, BM25, hybrid, reranked, verified, single-step, and agentic experiment arms. Only BM25 is executed by the offline runner; unexecuted arms are explicitly `not_run`.
+  - Generated `evaluation_reports/synthetic_golden_bm25.json` from the local `rank-bm25` implementation: 4 queries (3 evidence-labeled), Recall@1 **0.667**, Recall@3/5/10 **1.000**, MRR **0.833**, evidence-sufficiency accuracy **1.000**, measured local latency p50 **0.070 ms**, p95/p99 **0.210 ms**, and error rate **0.000**. This tiny local dataset/run is not a production latency or quality claim.
+  - Added timestamped model-pricing metadata and deterministic token-cost calculations. Unknown prices remain null/unknown; explicitly configured zero prices are reported as free. The checked-in pricing catalog is intentionally empty and contains no invented provider pricing.
+  - Added usage persistence for provider/model, input/output tokens, latency, request/correlation IDs, pricing provenance, workspace, and optional conversation; added owner/admin-only workspace usage aggregates that avoid combining unknown or mixed-currency costs.
+  - Added OpenTelemetry HTTP/model/tool/document counters, histograms and spans, optional OTLP/HTTP export, validated/generated `X-Correlation-ID`, JSON logging with allowlisted fields and credential/email redaction, and privacy-limited metrics without tenant IDs or document/prompt content.
+  - Corrected API/MCP mounted lifespan startup so the same one-shot MCP session manager is not started twice; the full API test suite now passes.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/evaluation/` (dataset validation, experiment plan, deterministic and opt-in RAGAS metrics, pricing, measured runner)
+  - `packages/finrag_core/src/finrag_core/evaluation/datasets/financial_golden_v1.json`, `experiments_v1.json`
+  - `evaluation_reports/synthetic_golden_bm25.json`, `configs/model-pricing.json`, `docs/EVALUATION_OBSERVABILITY.md`
+  - `packages/finrag_core/src/finrag_core/observability.py`, `logging.py`, `persistence/usage.py`, `persistence/models/observability.py`
+  - `services/api/finrag_api/api/v1/usage.py`, `core/observability.py`, `core/config.py`, `core/middleware.py`, `main.py`
+  - `services/api/migrations/versions/9a6d2c1f4b83_add_model_usage_provenance.py`
+  - MCP, worker and model-gateway instrumentation; core/API/MCP/worker dependency manifests; `uv.lock`
+  - `packages/finrag_core/tests/test_evaluation.py`, `test_observability.py`; `services/api/tests/test_health.py`
+- **Architecture decisions taken:**
+  - Evaluation logic and shared observability primitives live in `finrag_core`; FastAPI, MCP, worker, and model gateway instrument those shared services.
+  - RAGAS is opt-in and requires explicitly supplied evaluator LLM/embeddings; no external model calls or live quality scores are implied by deterministic proxy metrics.
+  - Price metadata is effective-timestamped and source-attributed; the empty default catalog avoids manufacturing monetary costs.
+  - OTel instruments remain no-op without an explicitly configured collector endpoint. Metric dimensions are low-cardinality and omit tenant identifiers and sensitive content.
+  - The API usage endpoint checks active workspace membership and owner/admin role in the backend. No frontend or API key exposure was added.
+- **Dependencies added or changed:**
+  - Added OpenTelemetry SDK and OTLP/HTTP exporter as the `finrag-core` observability extra and selected the extra for API, MCP, and worker services.
+  - RAGAS remains an optional `finrag-core[evaluation]` dependency; its 0.4.4 metric imports and call signatures were checked. No RAGAS model evaluation was run.
+  - Refreshed `uv.lock`; `uv lock --check` resolves **233** packages.
+- **Database migrations added:**
+  - `9a6d2c1f4b83_add_model_usage_provenance.py` adds usage currency/source/effective time, latency, correlation ID, optional conversation linkage, tenant-consistent FK, checks, and index. SQLite upgrade/downgrade is covered by the complete test suite; live PostgreSQL migration execution is NOT VERIFIED.
+- **Tests created and executed:**
+  - `uv run pytest`: **136 passed, 1 skipped, 4 warnings**. The skip is the opt-in live-provider test; warnings are SQLite/Alembic expression-index reflection warnings.
+  - Focused evaluation/observability/retrieval/API/MCP/worker run: **29 passed**.
+  - RAGAS 0.4.4 import/signature check: passed; no evaluator or provider-backed RAGAS run was performed.
+  - The measured benchmark was executed and wrote the report noted above; its declared non-BM25 experiment arms remain `not_run`.
+- **Lint and type-check results:**
+  - `uv lock --check`: passed.
+  - `uv run ruff check .`: passed.
+  - `uv run python -m compileall -q services packages`: passed.
+  - `uv run mypy services packages`: passed; no issues in **165** source files.
+  - Ruff format check for all **29** Python files changed in this phase: passed.
+  - A repository-wide `ruff format --check .` reports three unrelated pre-existing unformatted files (`docs/FINANCIAL_INTELLIGENCE.md`, `packages/finrag_core/src/finrag_core/retrieval/service.py`, `scripts/benchmark_models.py`); they were left unchanged.
+  - `pnpm lint`: passed.
+  - `pnpm typecheck`: passed.
+- **Build results:**
+  - `pnpm build`: passed; Next.js generated 14 static pages/routes. No frontend files were changed in this phase.
+- **Security issues discovered:**
+  - Logs redact credential-like values and email addresses and use an allowlist; request paths/client IPs are not added as structured log fields. Telemetry labels/spans avoid credentials, prompts, retrieved passages, document content, and tenant IDs.
+  - The model-pricing file is empty by design. No API key, pricing, or generated answer was fabricated or exposed.
+  - Usage queries are tenant-scoped and require OWNER/ADMIN authorization. SQLite tests do not establish production PostgreSQL behavior.
+- **Known limitations and unresolved bugs:**
+  - No OTLP collector, PostgreSQL, Qdrant, or external provider was configured. Export delivery and production service latency are NOT VERIFIED.
+  - The offline report measures only local BM25 on a tiny synthetic corpus. Vector, hybrid, reranking, evidence-verification, single-step/agentic comparison, RAGAS answer quality, production p50/p95/p99, and production error rates remain NOT RUN.
+  - A production research HTTP route/tool registry is not mounted in the API lifespan, so model usage recording is not yet populated by production dashboard research requests. The usage schema/endpoint is ready for that integration.
+  - Workspace-level cost is unknown while the pricing catalog is empty; no monetary total is displayed.
+- **Next phase and prerequisites:**
+  - Phase 15 — Production Hardening and Operations. This phase is complete; stop here until explicitly asked to begin Phase 15. Production evaluation arms require the research API/tool-registry integration, configured providers/vector services, an OTLP collector, and operator-verified pricing metadata.
 
 ## Phase 15 of 15 - Production Hardening and Operations
 

@@ -35,6 +35,7 @@ from finrag_core.financial.calculations import calculate_margin, calculate_ratio
 from finrag_core.financial.comparisons import compare_companies
 from finrag_core.financial.metrics import get_metric_definition
 from finrag_core.guardrails.prompt_injection import assess_prompt_injection
+from finrag_core.observability import record_tool_call, tracer
 from finrag_core.persistence.models import (
     Document,
     DocumentChunk,
@@ -141,6 +142,45 @@ class ResearchToolRegistry:
         ]
 
     async def execute(
+        self,
+        context: ResearchExecutionContext,
+        *,
+        tool_call_id: str,
+        tool_name: str,
+        arguments: dict[str, object],
+        timeout_seconds: float | None = None,
+    ) -> ToolExecutionRecord:
+        started = time.perf_counter()
+        tool_label = tool_name if tool_name in self._specs else "unknown"
+        with tracer().start_as_current_span("research.tool") as span:
+            span.set_attribute("tool.name", tool_label)
+            try:
+                record = await self._execute(
+                    context,
+                    tool_call_id=tool_call_id,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    timeout_seconds=timeout_seconds,
+                )
+            except Exception as error:
+                span.set_attribute("error.type", type(error).__name__)
+                record_tool_call(
+                    tool_name=tool_label,
+                    duration_ms=(time.perf_counter() - started) * 1000,
+                    success=False,
+                )
+                raise
+            succeeded = record.status not in {"failed", "rejected"}
+            if not succeeded:
+                span.set_attribute("error.type", record.error_code or record.status)
+            record_tool_call(
+                tool_name=tool_label,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                success=succeeded,
+            )
+            return record
+
+    async def _execute(
         self,
         context: ResearchExecutionContext,
         *,

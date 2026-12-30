@@ -17,6 +17,17 @@ def test_health_endpoint() -> None:
     assert response.json() == {"status": "ok", "service": "finrag-api"}
 
 
+def test_http_requests_echo_only_valid_correlation_ids() -> None:
+    with TestClient(app) as client:
+        supplied = client.get("/health", headers={"X-Correlation-ID": "trace-id-0001"})
+        invalid = client.get("/health", headers={"X-Correlation-ID": "contains spaces"})
+
+    assert supplied.headers["x-correlation-id"] == "trace-id-0001"
+    generated = invalid.headers["x-correlation-id"]
+    assert generated != "contains spaces"
+    assert len(generated) == 36
+
+
 def test_readiness_requires_database_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "")
     response = TestClient(app).get("/ready")

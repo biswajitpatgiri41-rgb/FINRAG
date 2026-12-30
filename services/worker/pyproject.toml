@@ -3,7 +3,7 @@ name = "finrag-worker"
 version = "0.1.0"
 description = "FINRAG background ingestion and evaluation worker"
 requires-python = ">=3.13,<3.14"
-dependencies = ["finrag-core"]
+dependencies = ["finrag-core[observability]"]
 
 [project.optional-dependencies]
 docling = ["finrag-core[documents]"]

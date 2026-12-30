@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     )
     rate_limit_requests: int = Field(default=120, ge=1, le=10000)
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT"
+    )
+    model_pricing_file: Path = Field(
+        default=Path("configs/model-pricing.json"),
+        validation_alias="FINRAG_MODEL_PRICING_FILE",
+    )
 
     @field_validator("database_url", mode="before")
     @classmethod
