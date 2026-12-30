@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from_email: str | None = None
     smtp_timeout_seconds: float = Field(default=10, gt=0, le=60)
+    nvidia_api_key: SecretStr | None = None
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str | None = None
+    nvidia_secondary_model: str | None = None
+    nvidia_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    nvidia_max_retries: int = Field(default=2, ge=0, le=5)
+    nvidia_max_concurrent_requests: int = Field(default=4, ge=1, le=128)
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -36,6 +43,20 @@ class Settings(BaseSettings):
     def validate_auth_token_pepper(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("AUTH_TOKEN_PEPPER must contain at least 32 bytes")
+        return value
+
+    @field_validator(
+        "nvidia_api_key",
+        "nvidia_model",
+        "nvidia_secondary_model",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_nvidia_settings(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, str):
+            return value.strip()
         return value
 
     @property

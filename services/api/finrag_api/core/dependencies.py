@@ -12,6 +12,7 @@ from finrag_core.authentication.service import (
     AuthenticationService,
 )
 from finrag_core.persistence.database import Database
+from finrag_core.providers.registry import ProviderRegistry
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -43,6 +44,16 @@ def get_authentication_service(request: Request) -> AuthenticationService:
             detail="Authentication is not configured",
         )
     return service
+
+
+def get_provider_registry(request: Request) -> ProviderRegistry:
+    registry = getattr(request.app.state, "provider_registry", None)
+    if not isinstance(registry, ProviderRegistry):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model provider gateway is unavailable",
+        )
+    return registry
 
 
 async def get_current_principal(

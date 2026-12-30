@@ -8,10 +8,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from finrag_core.authentication.service import AuthenticationService
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
+from finrag_core.providers.nvidia import NvidiaChatProvider, NvidiaProviderConfig
+from finrag_core.providers.registry import ProviderRegistry
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
 from finrag_api.api.v1.auth import router as auth_router
+from finrag_api.api.v1.providers import router as providers_router
 from finrag_api.core.config import get_settings
 
 
@@ -28,22 +31,42 @@ class ReadinessResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    database_url = settings.database_url
-    database = Database(database_url.get_secret_value()) if database_url is not None else None
-    authentication_service = (
-        AuthenticationService(settings.auth_token_pepper.get_secret_value())
-        if settings.auth_token_pepper is not None
-        else None
-    )
-    application.state.database = database
-    application.state.authentication_service = authentication_service
+    database: Database | None = None
+    provider_registry = ProviderRegistry()
     try:
+        if any(
+            value is not None
+            for value in (
+                settings.nvidia_api_key,
+                settings.nvidia_model,
+                settings.nvidia_secondary_model,
+            )
+        ):
+            provider_registry.register(
+                NvidiaChatProvider(NvidiaProviderConfig.from_settings(settings))
+            )
+        database_url = settings.database_url
+        database = Database(database_url.get_secret_value()) if database_url is not None else None
+        authentication_service = (
+            AuthenticationService(settings.auth_token_pepper.get_secret_value())
+            if settings.auth_token_pepper is not None
+            else None
+        )
+        application.state.database = database
+        application.state.authentication_service = authentication_service
+        application.state.provider_registry = provider_registry
         yield
     finally:
-        if database is not None:
-            await database.dispose()
-        application.state.database = None
-        application.state.authentication_service = None
+        try:
+            await provider_registry.aclose()
+        finally:
+            try:
+                if database is not None:
+                    await database.dispose()
+            finally:
+                application.state.database = None
+                application.state.authentication_service = None
+                application.state.provider_registry = None
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
@@ -55,6 +78,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "X-CSRF-Token"],
 )
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(providers_router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)

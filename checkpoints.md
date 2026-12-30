@@ -9,7 +9,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 1 — Repository Audit and Engineering Foundation — TESTED
 - [x] Phase 2 — Database and Persistence Foundation — IMPLEMENTED (PostgreSQL NOT VERIFIED)
 - [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
-- [ ] Phase 4 — NVIDIA Model Provider and Provider Contracts — NOT_STARTED
+- [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
 - [ ] Phase 5 — Tenant-Authorized API Persistence Integration — NOT_STARTED
 - [ ] Phase 6 — Document Upload and Secure Storage — NOT_STARTED
 - [ ] Phase 7 — PDF and Table Provenance Pipeline — NOT_STARTED
@@ -224,9 +224,59 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 4 of 15 - NVIDIA Model Provider and Provider Contracts
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 2 persistence/configuration foundation and provider interfaces.
-- **Planned scope:** NVIDIA OpenAI-compatible adapter, bounded retries/timeouts/concurrency and mocked provider contract tests.
+- **Status:** TESTED (mocked HTTP; live NVIDIA endpoint NOT VERIFIED)
+- **Scope:** Implement provider-independent asynchronous chat contracts and the NVIDIA OpenAI-compatible adapter, including bounded network behavior, structured output, streaming, metadata, health reporting, and API lifecycle wiring. No financial research prompts or orchestration were implemented.
+- **Features completed:**
+  - Added typed provider-neutral chat messages, tool definitions/calls, request/completion/stream events, token usage, health results, and generic structured completion contracts.
+  - Added provider-neutral normalized configuration, authentication, bad-request, rate-limit, availability, timeout, connection, response, incomplete-stream, and provider-selection errors.
+  - Implemented the NVIDIA adapter using the existing `httpx` dependency, with server-side `SecretStr` credentials, configured model allow-listing, HTTPS base URL validation, bounded timeout/retry/backoff/`Retry-After`, and concurrency limits.
+  - Implemented completion parsing, tool-call argument validation, Pydantic-validated JSON output, incremental SSE tool/content/usage events, and explicit rejection of streams missing a finish reason or `[DONE]`.
+  - Added provider registry and gateway so future providers can implement the shared protocol without changing research logic.
+  - Added an authenticated `/api/v1/providers/nvidia/health` endpoint; the response contains only safe status/model/latency/error metadata.
+  - Added server-side settings for `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, optional `NVIDIA_SECONDARY_MODEL`, timeout, retries, and concurrency. The exact model IDs remain configuration-only; `.env.example` contains placeholders.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/providers/base.py`, `errors.py`, `nvidia.py`, `registry.py`
+  - `packages/finrag_core/tests/test_providers.py`
+  - `services/api/finrag_api/core/config.py`, `core/dependencies.py`, `main.py`, `api/v1/providers.py`
+  - `services/api/tests/test_provider_health.py`
+  - `.env.example`, `docs/MODEL_PROVIDER_DESIGN.md`, `pyproject.toml`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - The provider contract, registry, typed request/response data, error normalization, and structured validation live in reusable `finrag_core`; provider HTTP calls remain server-side.
+  - NVIDIA is registered only when credentials and a primary model are configured. Partially configured NVIDIA settings fail startup rather than silently pretending the provider is available.
+  - Model IDs are never hard-coded. The primary MiniMax M3.1 Flash and optional Nemotron 3.5 Bolt E4B are selected by operator-supplied catalog IDs.
+  - Provider errors and health results omit response bodies, authorization values, and raw transport messages. Redirects are disabled.
+  - The test discovery configuration now includes `packages/`, so core package tests are run by the normal root pytest command.
+- **Dependencies added or changed:**
+  - No runtime or development dependencies added; existing `httpx`, Pydantic, FastAPI, and pytest dependencies were reused.
+  - Updated root `pyproject.toml` pytest discovery to include `packages/`; lockfiles were not changed.
+- **Database migrations added:** None.
+- **Tests created and executed:**
+  - `uv run --all-packages pytest`: **36 passed, 1 skipped, 3 warnings**.
+  - The skip is the opt-in live NVIDIA test; it requires `FINRAG_RUN_NVIDIA_LIVE=1`, `NVIDIA_API_KEY`, and `NVIDIA_MODEL`.
+  - New mocked tests cover completion metadata and usage, request model/auth payload, HTTP 400/401/429/5xx mapping, bounded rate-limit retry, timeout and connection errors, malformed JSON/tool arguments, typed tool calls, structured output validation, SSE tool deltas and usage, incomplete streams, configured model health, unconfigured registry health, and credential-safe API health output.
+- **Lint and type-check results:**
+  - `uv lock --check`: passed; 231 packages resolved.
+  - `uv run --all-packages ruff check .`: passed.
+  - `uv run --all-packages python -m compileall -q services packages`: passed.
+  - `uv run --all-packages mypy services packages`: passed; no issues in 116 source files.
+  - `pnpm lint`: passed.
+  - `pnpm typecheck`: passed.
+  - `pnpm format:check`: passed; Prettier and Ruff formatting checks passed.
+- **Build results:**
+  - No frontend source changed; `pnpm build` was not run.
+- **Security issues discovered:**
+  - No real NVIDIA credentials were used, emitted, or logged. Tests verify the test credential is absent from completion, error, and health output.
+  - The API health route requires the authenticated principal and exposes no secret configuration values.
+  - API/provider error normalization intentionally excludes vendor response bodies and raw transport exception text.
+  - No model identifier or credential was added to frontend code or tracked environment examples.
+- **Known limitations and unresolved bugs:**
+  - Live NVIDIA authentication, current model catalog IDs, inference behavior, provider-side tool/JSON-mode compatibility, quota behavior, and network latency are **NOT VERIFIED**; the live test was skipped because opt-in credentials were not provided.
+  - Provider health currently uses the NVIDIA `/models` catalog endpoint; live catalog response shape/availability is therefore also unverified.
+  - No chat/research API, LangGraph orchestration, MCP integration, token-cost persistence, or provider usage database writes were added; these belong to later phases.
+  - Pytest retains one existing Starlette `httpx` deprecation warning and two existing SQLite/Alembic expression-index reflection warnings; the suite passes.
+- **Next phase and prerequisites:**
+  - Phase 5 — Tenant-Authorized API Persistence Integration.
+  - Phases 2-3 repositories and authenticated principal/workspace authorization services are available; Phase 5 must keep provider and research operations scoped to backend-authorized workspaces.
 
 ## Phase 5 of 15 - Tenant-Authorized API Persistence Integration
 
