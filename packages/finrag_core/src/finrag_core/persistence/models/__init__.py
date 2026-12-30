@@ -9,12 +9,28 @@ from .documents import (
     DocumentVersion,
 )
 from .financial import Company, FinancialMetric, FinancialObservation, FinancialPeriod
-from .identity import Permission, Role, User, Workspace, WorkspaceMembership
+from .identity import (
+    AuthenticationAuditEvent,
+    AuthRefreshToken,
+    AuthSession,
+    AuthThrottle,
+    PasswordResetToken,
+    Permission,
+    Role,
+    User,
+    Workspace,
+    WorkspaceInvitation,
+    WorkspaceMembership,
+)
 from .integrations import MCPAccessCredential, MCPConnection, ModelProviderConfiguration
 from .observability import AuditEvent, EvaluationRun, ModelUsage
 
 __all__ = [
     "AuditEvent",
+    "AuthRefreshToken",
+    "AuthSession",
+    "AuthThrottle",
+    "AuthenticationAuditEvent",
     "Base",
     "ChatMessage",
     "Company",
@@ -33,11 +49,13 @@ __all__ = [
     "MCPConnection",
     "ModelProviderConfiguration",
     "ModelUsage",
+    "PasswordResetToken",
     "Permission",
     "ResearchArtifact",
     "Role",
     "ToolExecution",
     "User",
     "Workspace",
+    "WorkspaceInvitation",
     "WorkspaceMembership",
 ]

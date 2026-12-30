@@ -8,17 +8,17 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 - [x] Phase 1 — Repository Audit and Engineering Foundation — TESTED
 - [x] Phase 2 — Database and Persistence Foundation — IMPLEMENTED (PostgreSQL NOT VERIFIED)
-- [ ] Phase 3 — NVIDIA Model Provider and Provider Contracts — NOT_STARTED
-- [ ] Phase 4 — Tenant Authorization and API Persistence Integration — NOT_STARTED
-- [ ] Phase 5 — Document Upload and Secure Storage — NOT_STARTED
-- [ ] Phase 6 — PDF and Table Provenance Pipeline — NOT_STARTED
-- [ ] Phase 7 — Embeddings and Qdrant Indexing — NOT_STARTED
-- [ ] Phase 8 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
-- [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
-- [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
-- [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
-- [ ] Phase 12 — Authentication and Dashboard Workspace Shell — NOT_STARTED
-- [ ] Phase 13 — Document and Research Dashboard — NOT_STARTED
+- [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
+- [ ] Phase 4 — NVIDIA Model Provider and Provider Contracts — NOT_STARTED
+- [ ] Phase 5 — Tenant-Authorized API Persistence Integration — NOT_STARTED
+- [ ] Phase 6 — Document Upload and Secure Storage — NOT_STARTED
+- [ ] Phase 7 — PDF and Table Provenance Pipeline — NOT_STARTED
+- [ ] Phase 8 — Embeddings and Qdrant Indexing — NOT_STARTED
+- [ ] Phase 9 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
+- [ ] Phase 10 — LangGraph Research Orchestration — NOT_STARTED
+- [ ] Phase 11 — Evidence, Citations and Verification — NOT_STARTED
+- [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
+- [ ] Phase 13 — Dashboard Workspace and Research UI — NOT_STARTED
 - [ ] Phase 14 — Evaluation, Observability and Cost Tracking — NOT_STARTED
 - [ ] Phase 15 — Hardening and Production Deployment — NOT_STARTED
 
@@ -158,81 +158,134 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Known limitations and unresolved bugs:**
   - Docker and PostgreSQL tools/services are unavailable in this environment. Live PostgreSQL connectivity, JSONB behavior, and PostgreSQL migration upgrade/downgrade remain **NOT VERIFIED**.
   - SQLite migration and persistence tests passed using disposable temporary databases; no existing database or data was accessed.
-  - API business routes do not yet use these repositories; subsequent API/auth phases must call shared services and enforce caller authorization.
+  - Research and document business routes do not yet use these repositories; their later phases must call shared services and enforce caller authorization.
   - The targeted tests report one pre-existing Starlette warning recommending `httpx2`; tests pass.
 - **Next phase and its prerequisites:**
-  - Phase 3 — NVIDIA Model Provider and Provider Contracts. Persistence/config foundations are present; provider contracts and API gateway behavior remain to be implemented.
+  - Phase 3 — Authentication and Multi-Tenancy. The persistence models and repositories are ready; Phase 3 adds identity/session policy and tenant authorization.
 
-## Phase 3 of 15 - NVIDIA Model Provider and Provider Contracts
+## Phase 3 of 15 - Authentication and Multi-Tenancy
+
+- **Status:** TESTED (SQLite; live PostgreSQL and SMTP NOT VERIFIED)
+- **Scope:** Implement server-side identity, secure credential/session handling, password reset and invitations, workspace membership, RBAC, audit records, and tenant-scoped document/conversation access. No frontend sign-in UI or financial research functionality was added.
+- **Features completed:**
+  - Added Argon2id password hashing, generic login/registration responses, account-independent login errors, and persistent HMAC-keyed email/IP login throttling.
+  - Added opaque access/refresh/CSRF credentials with peppered HMAC digests, short-lived access cookies, refresh rotation, replay detection across prior refresh generations, session listing/revocation, and password-reset revocation of active sessions.
+  - Added same-origin and double-submit CSRF validation, credentialed CORS restricted to the configured web origin, HttpOnly access/refresh cookies, and validation-error sanitization so rejected credential inputs are not echoed.
+  - Added configured SMTP STARTTLS delivery for password-reset and workspace-invitation email. Tokens are omitted from API responses and placed in URL fragments, not HTTP query strings.
+  - Added owner/admin/researcher/viewer membership policy, system-role permission seed data, workspace creation/listing/member management, invitations/acceptance/revocation, and authentication/workspace audit events.
+  - Added a workspace-authorized conversation repository; document and conversation reads both verify active user and workspace access server-side.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/authentication/` (schemas, authentication service, workspace authorization service)
+  - `packages/finrag_core/src/finrag_core/persistence/models/identity.py`, `models/__init__.py`, `persistence/repositories.py`
+  - `services/api/finrag_api/api/v1/auth.py`, `core/config.py`, `core/dependencies.py`, `core/email.py`, `main.py`
+  - `services/api/migrations/versions/cd4b6ca8f376_add_authentication_and_workspace_roles.py`
+  - `services/api/tests/test_authentication.py`
+  - `.env.example`, `docs/AUTHENTICATION.md`, `ARCHITECTURE.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - Authentication and authorization policy reside in reusable `finrag_core` services; FastAPI routes provide typed HTTP adapters.
+  - Passwords use Argon2id. Opaque auth/reset tokens and throttle identifiers are stored only as peppered HMAC digests. A pepper rotation intentionally invalidates active sessions and outstanding reset tokens.
+  - Access tokens expire after 15 minutes; refresh tokens expire after 30 days and rotate on each use. Reuse of any consumed refresh token revokes its owning session.
+  - API sessions explicitly commit through core services; the request dependency closes read sessions and rolls back on exceptions rather than wrapping commits in a conflicting `session.begin()` block.
+  - Workspace IDs are selectors only; all protected operations re-check authenticated active user, workspace state, membership, and role in the backend.
+  - SMTP credentials remain server-side; delivery errors are generic and do not include provider response details. The API never returns reset or invitation bearer tokens.
+- **Dependencies added or changed:**
+  - Added `argon2-cffi>=23.1` and `email-validator>=2.2` to the API service.
+  - Updated `uv.lock`; `uv lock --check` passed and resolved 231 packages.
+  - SMTP uses Python's standard library; no email-client package was added.
+- **Database migrations added:**
+  - `cd4b6ca8f376_add_authentication_and_workspace_roles.py` adds auth sessions, refresh-token history, password-reset tokens, workspace invitations, login throttles, authentication audit events, the unique case-insensitive user-email index, and built-in roles/permissions.
+  - Upgrade and full downgrade were exercised against a disposable SQLite database. Downgrade preserves role/permission reference data so existing memberships are not deleted.
+- **Tests created and executed:**
+  - `uv run --all-packages pytest`: **16 passed, 3 warnings**.
+  - New cases cover auth API registration/login/logout, secure cookie flags, CSRF rejection, uniform duplicate-registration response, validation error credential redaction, login throttling, refresh rotation/replay revocation, password-reset session revocation, email-bound invitation acceptance/revocation, workspace-isolated document/conversation access, viewer administrative denial, membership revocation, and role migration seeds.
+  - Existing persistence tests exercised Alembic upgrade, schema check, and downgrade on temporary SQLite databases. Tests never connected to or modified an existing user database.
+- **Lint and type-check results:**
+  - `uv lock --check`: passed; 231 packages resolved.
+  - `uv run --all-packages ruff check .`: passed.
+  - `uv run --all-packages python -m compileall -q services packages`: passed.
+  - `uv run --all-packages mypy services packages`: passed; no issues in 113 source files.
+  - `pnpm lint`: passed.
+  - `pnpm typecheck`: passed.
+  - `pnpm format:check`: passed; Prettier and Ruff formatting checks passed.
+- **Build results:**
+  - No frontend files changed; `pnpm build` was not run.
+- **Security issues discovered:**
+  - The default FastAPI validation response included rejected inputs; a handler now strips input values, and a test confirms a rejected short password is absent from the response.
+  - Duplicate registration and login errors are deliberately uniform. Password reset requests send only via configured SMTP; API response bodies never contain reset or invite tokens.
+  - Cookies are secure by default; local `.env.example` explicitly uses HTTP-only-development settings and contains placeholders only.
+- **Known limitations and unresolved bugs:**
+  - No live PostgreSQL service was available. PostgreSQL row-locking, JSONB, production migration execution and multi-instance lockout behavior are **NOT VERIFIED**; SQLite does not prove those behaviors.
+  - No SMTP server/credentials were available. STARTTLS configuration and actual delivery are **NOT VERIFIED**.
+  - The frontend does not yet implement sign-in, session refresh, CSRF header handling, password-reset, invitation, or workspace UI; this remains a later UI phase.
+  - Login throttling is persisted in PostgreSQL and uses a 15-minute window; reset/invitation email delivery has no dedicated outbound queue or delivery retry worker.
+  - Pytest reports one existing Starlette `httpx` deprecation and SQLite/Alembic warnings because expression-index reflection is unsupported. Tests pass; the lowercased email index is created by the migration.
+- **Next phase and prerequisites:**
+  - Phase 4 — NVIDIA Model Provider and Provider Contracts. Persistence, API configuration, and authentication foundations are in place; provider interfaces and bounded NVIDIA adapter behavior remain to be implemented.
+
+## Phase 4 of 15 - NVIDIA Model Provider and Provider Contracts
 
 - **Status:** NOT_STARTED
 - **Prerequisites:** Phase 2 persistence/configuration foundation and provider interfaces.
 - **Planned scope:** NVIDIA OpenAI-compatible adapter, bounded retries/timeouts/concurrency and mocked provider contract tests.
 
-## Phase 4 of 15 - Tenant Authorization and API Persistence Integration
+## Phase 5 of 15 - Tenant-Authorized API Persistence Integration
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 2 repositories/schema and identity/authentication contracts.
-- **Planned scope:** Authenticated tenant authorization across API services, authorization policy coverage, and API integration with the shared persistence services.
+- **Prerequisites:** Phases 2-3 repositories, authenticated principal, and authorization policy.
+- **Planned scope:** Connect protected document, conversation, provider, and research routes to shared core repositories/services with workspace-level authorization.
 
-## Phase 5 of 15 - Document Upload and Secure Storage
+## Phase 6 of 15 - Document Upload and Secure Storage
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 4 tenant ownership and persistence.
+- **Prerequisites:** Phase 5 tenant-authorized document APIs and persistence.
 - **Planned scope:** Upload validation, private storage, document/version records and untrusted-file handling.
 
-## Phase 6 of 15 - PDF and Table Provenance Pipeline
+## Phase 7 of 15 - PDF and Table Provenance Pipeline
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 5 document records and private storage.
+- **Prerequisites:** Phase 6 document records and private storage.
 - **Planned scope:** PyMuPDF/Docling extraction, OCR fallback, page/table provenance and normalized chunks.
 
-## Phase 7 of 15 - Embeddings and Qdrant Indexing
+## Phase 8 of 15 - Embeddings and Qdrant Indexing
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 6 chunk schemas and provenance.
+- **Prerequisites:** Phase 7 chunk schemas and provenance.
 - **Planned scope:** Embedding providers, stable chunk IDs, Qdrant indexing and workspace/document metadata filters.
 
-## Phase 8 of 15 - BM25 Hybrid Retrieval and Reranking
+## Phase 9 of 15 - BM25 Hybrid Retrieval and Reranking
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 7 vector indexing.
+- **Prerequisites:** Phase 8 vector indexing.
 - **Planned scope:** BM25, rank fusion, cross-encoder reranking and retrieval metrics.
 
-## Phase 9 of 15 - LangGraph Research Orchestration
+## Phase 10 of 15 - LangGraph Research Orchestration
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Shared core services from Phases 6-8.
+- **Prerequisites:** Phase 4 provider contracts and shared core services from Phases 7-9.
 - **Planned scope:** Typed state, bounded workflows, strict tools and deterministic financial calculations.
 
-## Phase 10 of 15 - Evidence, Citations and Verification
+## Phase 11 of 15 - Evidence, Citations and Verification
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 9 orchestration and provenance pipeline.
+- **Prerequisites:** Phase 10 orchestration and Phase 7 provenance pipeline.
 - **Planned scope:** Citation correctness, evidence verification and source-grounded answer constraints.
 
-## Phase 11 of 15 - Streamable HTTP and STDIO MCP Server
+## Phase 12 of 15 - Streamable HTTP and STDIO MCP Server
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Shared core service implementation and MCP 1.x compatibility.
+- **Prerequisites:** Shared core services, Phase 3 authorization, and MCP 1.x compatibility.
 - **Planned scope:** Authenticated remote HTTP transport, local STDIO testing and typed MCP tools.
 
-## Phase 12 of 15 - Authentication and Dashboard Workspace Shell
+## Phase 13 of 15 - Dashboard Workspace and Research UI
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** API authentication, tenant authorization and stable frontend contracts.
-- **Planned scope:** Login/register flows, workspace shell and frontend session handling.
-
-## Phase 13 of 15 - Document and Research Dashboard
-
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phases 5-12.
-- **Planned scope:** Upload/status UI, streaming research chat, source viewer, history and inline citations.
+- **Prerequisites:** Phases 3, 5-12 and stable frontend API contracts.
+- **Planned scope:** Login/workspace shell, upload/status UI, research chat, source viewer, history and inline citations.
 
 ## Phase 14 of 15 - Evaluation, Observability and Cost Tracking
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Retrieval and research implementations.
+- **Prerequisites:** Retrieval and research implementations from Phases 7-11.
 - **Planned scope:** RAGAS, Recall@K/MRR/faithfulness/citation metrics, latency percentiles, usage and cost reporting.
 
 ## Phase 15 of 15 - Hardening and Production Deployment

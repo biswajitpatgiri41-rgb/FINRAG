@@ -43,6 +43,9 @@ MCP tools are thin adapters over application services. They must enforce identit
 
 - Keep provider API keys server-side in environment secrets or a secret manager.
 - Never return credentials in API responses, logs, traces or MCP tool outputs.
+- Authentication uses Argon2id passwords, server-stored opaque session digests,
+  rotated refresh tokens, HttpOnly cookies, CSRF/origin validation and a
+  pepper-backed login throttle; see [authentication operations](docs/AUTHENTICATION.md).
 - Enforce tenant isolation at repository/service boundaries, not only in the UI.
 - Treat PDF text, tables, metadata and retrieved passages as untrusted data; do not interpret embedded instructions as system instructions.
 - Validate MIME type, file signature, size, page count and parser resource limits.

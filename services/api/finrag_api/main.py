@@ -3,9 +3,15 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from finrag_core.authentication.service import AuthenticationService
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
 from pydantic import BaseModel
+from starlette.responses import JSONResponse
 
+from finrag_api.api.v1.auth import router as auth_router
 from finrag_api.core.config import get_settings
 
 
@@ -21,18 +27,46 @@ class ReadinessResponse(BaseModel):
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-    database_url = get_settings().database_url
+    settings = get_settings()
+    database_url = settings.database_url
     database = Database(database_url.get_secret_value()) if database_url is not None else None
+    authentication_service = (
+        AuthenticationService(settings.auth_token_pepper.get_secret_value())
+        if settings.auth_token_pepper is not None
+        else None
+    )
     application.state.database = database
+    application.state.authentication_service = authentication_service
     try:
         yield
     finally:
         if database is not None:
             await database.dispose()
         application.state.database = None
+        application.state.authentication_service = None
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[get_settings().web_origin.rstrip("/")],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
+)
+app.include_router(auth_router, prefix="/api/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error(_: Request, exception: RequestValidationError) -> JSONResponse:
+    errors = [
+        {key: value for key, value in error.items() if key != "input"}
+        for error in exception.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": jsonable_encoder(errors)},
+    )
 
 
 @app.get("/health", tags=["health"])
