@@ -1,0 +1,16 @@
+[project]
+name = "finrag-worker"
+version = "0.1.0"
+description = "FINRAG background ingestion and evaluation worker"
+requires-python = ">=3.13,<3.14"
+dependencies = ["finrag-core"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["finrag_worker"]
+
+[tool.uv.sources]
+finrag-core = { workspace = true }

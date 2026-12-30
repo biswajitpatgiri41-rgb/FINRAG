@@ -1,0 +1,1 @@
+"""Normalized financial observation schemas."""

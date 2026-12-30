@@ -1,0 +1,16 @@
+{
+  "name": "finrag",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter @finrag/web dev",
+    "dev:web": "pnpm --filter @finrag/web dev",
+    "dev:api": "uv run --package finrag-api uvicorn finrag_api.main:app --reload --host 127.0.0.1 --port 8000",
+    "dev:mcp": "uv run --package finrag-mcp python -m finrag_mcp",
+    "build": "pnpm --filter @finrag/web build",
+    "lint": "pnpm --filter @finrag/web lint",
+    "typecheck": "pnpm --filter @finrag/web typecheck",
+    "test:api": "uv run pytest services/api/tests",
+    "test": "pnpm test:api"
+  },
+  "packageManager": "pnpm@12.6.0"
+}

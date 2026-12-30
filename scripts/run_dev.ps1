@@ -1,0 +1,5 @@
+Write-Host "Start each process in a separate terminal:"
+Write-Host "  uv run --package finrag-api uvicorn finrag_api.main:app --reload --host 127.0.0.1 --port 8000"
+Write-Host "  pnpm dev"
+Write-Host "  uv run --package finrag-mcp python -m finrag_mcp"
+Write-Host "MCP scaffold currently uses stdio by default; remote Streamable HTTP will be implemented later."
