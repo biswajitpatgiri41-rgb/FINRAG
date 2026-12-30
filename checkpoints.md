@@ -11,7 +11,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
 - [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
 - [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
-- [ ] Phase 6 — PDF and Table Provenance Pipeline — NOT_STARTED
+- [x] Phase 6 — PDF and Table Provenance Pipeline — TESTED (SQLite; live PostgreSQL, Docling, and Tesseract OCR NOT VERIFIED)
 - [ ] Phase 7 — Embeddings and Qdrant Indexing — NOT_STARTED
 - [ ] Phase 8 — BM25 Hybrid Retrieval and Reranking — NOT_STARTED
 - [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
@@ -339,9 +339,68 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 6 of 15 - PDF and Table Provenance Pipeline
 
-- **Status:** NOT_STARTED
+- **Status:** TESTED
 - **Prerequisites:** Phase 5 document records, queued jobs, and private storage.
-- **Planned scope:** PyMuPDF/Docling extraction, OCR fallback, page/table provenance and normalized chunks.
+- **Scope:** Deterministic PDF text/layout/table extraction, optional OCR and Docling enrichment, and worker-side persistence with original provenance.
+- **Features completed:**
+  - Added bounded PyMuPDF parsing with configurable page limits, scanned-page detection, table extraction, headings/sections, stable page/table IDs, and exact original page numbers.
+  - Added table headers, row labels, raw cells, deterministic `Decimal` values, per-column units, currency, nearby captions/footnotes, page ranges, raw page rows, and conservative multi-page continuation linking.
+  - Added explicit warnings for missing/inferred headers, inconsistent structure/units, locale-ambiguous numbers, unreadable pages, OCR absence/uncertainty, and table extraction failures. Extracted tables remain `unverified`.
+  - Added an optional Tesseract adapter using argument-list subprocess invocation, bounded image size, pixel limits, and a per-page timeout; OCR confidence is preserved and low confidence is warned.
+  - Added an optional lazy Docling layout/table adapter; it is disabled by default and fails explicitly if enabled without the optional dependency.
+  - Added a ground-truth cell-accuracy metric. A generated financial table PDF achieved exact header/cell accuracy `1.0`.
+  - Implemented shared core worker processing: verify stored size/checksum, extract off the API request path, replace version-scoped pages/tables transactionally, and persist parser/provenance metadata.
+  - Added a separately invokable worker that claims queued PDF jobs using row locking. Extraction completion leaves documents `INDEXING`; it does not claim vector indexing or `READY`.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/ingestion/{schemas.py,pdf.py,ocr.py,docling.py,metrics.py,__init__.py}`
+  - `packages/finrag_core/src/finrag_core/documents/{ingestion.py,jobs.py}`
+  - `packages/finrag_core/src/finrag_core/persistence/{models/documents.py,repositories.py}`
+  - `services/api/migrations/versions/72d9c118b4a1_add_document_table_provenance.py`
+  - `services/worker/finrag_worker/{main.py,jobs/document_ingestion.py}`
+  - `packages/finrag_core/tests/test_ingestion.py`
+  - `services/worker/tests/test_document_ingestion.py`
+  - `packages/finrag_core/pyproject.toml`, `services/worker/pyproject.toml`, `uv.lock`
+  - `README.md`, `docs/DOCUMENT_UPLOAD.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - PyMuPDF is the deterministic baseline. Docling stays optional and lazily loaded; OCR is optional and never presented as certain without confidence.
+  - Uploaded bytes are read only through the private storage abstraction; the worker re-verifies byte size and SHA-256 before parsing.
+  - Page/table persistence is version- and workspace-scoped. Reprocessing replaces derived records and clears stale chunks in the same transaction.
+  - Table continuation is merged only for adjacent pages with matching headers and edge-position evidence; raw rows and per-page provenance are retained.
+  - No LLM is used to parse or calculate financial values. Vector indexing and chunk generation remain later-phase work.
+- **Dependencies added or changed:**
+  - Moved locked PyMuPDF into `finrag-core` runtime dependencies because the core PDF parser requires it.
+  - Kept Docling in the optional `documents` extra; the worker exposes `uv sync --package finrag-worker --extra docling`.
+  - Updated `uv.lock`; no Pandas, OCR Python package, or other extraction dependency was added.
+- **Database migrations added:**
+  - Added revision `72d9c118b4a1` to add JSON/JSONB `document_tables.metadata_json` with an empty-object default.
+  - SQLite migration upgrade and downgrade passed; live PostgreSQL migration execution is NOT VERIFIED.
+- **Tests created and executed:**
+  - Synthetic PDFs: exact financial table values/headers, numeric parsing, units/currency/footnotes, cell accuracy, scanned pages, OCR confidence, unreadable scans, continuation provenance, malformed structure, ambiguous values, and extraction limits.
+  - Worker integration: successful page/table persistence and checksum-failure state handling using isolated SQLite and private temporary storage.
+  - Exact full-suite result: `uv run pytest` — **58 passed, 1 skipped, 5 warnings**.
+  - `uv run pytest` includes the migration upgrade/downgrade test. The one skip is the existing opt-in live-provider test.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run --all-packages mypy services packages` — passed; no issues in 134 source files.
+  - `uv run ruff format --check` on all Phase 6 Python files — passed.
+  - A whole-repository format check also reported the unchanged, pre-existing `scripts/benchmark_models.py`; it was left untouched as unrelated.
+- **Build results:**
+  - `uv run --all-packages python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 231 packages resolved.
+  - No frontend files changed; frontend lint, type-check, and build were not run.
+- **Security issues discovered:**
+  - No credentials or raw document contents are written to logs or API responses by the new worker path.
+  - PDF size is bounded by the upload/worker cap; parsing enforces a page limit. OCR rendering enforces a pixel cap, and Tesseract is invoked without a shell with a timeout.
+  - Documents remain untrusted. Docling is disabled by default and is not sandboxed or given a hard wall-clock limit; enable it only in a controlled worker environment.
+- **Known limitations and unresolved bugs:**
+  - Live PostgreSQL locking/migration, live Docling conversion, and live Tesseract OCR were NOT VERIFIED; extraction/OCR tests use generated PDFs and a mocked OCR backend.
+  - Only PDF jobs are claimed. Other previously supported upload formats remain queued until their extraction adapters are implemented.
+  - Documents remain `INDEXING` until Phase 7 implements vector indexing; chunk generation and retrieval are not part of this phase.
+  - Table/unit inference is heuristic and locale-sensitive. Ambiguous values are flagged; extracted numbers are not independently validated against financial statements.
+  - A worker interrupted after claiming a job can leave it `running`; stuck-job recovery and broader worker reliability are deferred.
+- **Next phase and prerequisites:**
+  - Phase 7 — Embeddings and Qdrant Indexing.
+  - Prerequisites: use these version-stable page/table provenance outputs, define chunk generation and workspace-filtered indexing, and only transition documents to `READY` after indexing succeeds.
 
 ## Phase 7 of 15 - Embeddings and Qdrant Indexing
 

@@ -1,13 +1,19 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+
+from finrag_core.ingestion.schemas import DocumentExtraction
 
 from .models import (
     ConversationSession,
     Document,
+    DocumentChunk,
+    DocumentPage,
+    DocumentProcessingJob,
+    DocumentTable,
     DocumentVersion,
     User,
     Workspace,
@@ -207,6 +213,147 @@ class DocumentRepository:
             .with_for_update(skip_locked=True)
         )
         return list(result)
+
+
+class DocumentExtractionRepository:
+    """Persist version-scoped extraction output for trusted background workers."""
+
+    async def get_job_source(
+        self,
+        session: AsyncSession,
+        job_id: UUID,
+    ) -> tuple[DocumentProcessingJob, DocumentVersion, Document] | None:
+        result = await session.execute(
+            select(DocumentProcessingJob, DocumentVersion, Document)
+            .join(
+                DocumentVersion,
+                (DocumentVersion.workspace_id == DocumentProcessingJob.workspace_id)
+                & (DocumentVersion.id == DocumentProcessingJob.document_version_id),
+            )
+            .join(
+                Document,
+                (Document.workspace_id == DocumentVersion.workspace_id)
+                & (Document.id == DocumentVersion.document_id),
+            )
+            .where(DocumentProcessingJob.id == job_id)
+        )
+        return result.one_or_none()
+
+    async def replace_extraction(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        extraction: DocumentExtraction,
+    ) -> None:
+        if any(
+            page.document_id != extraction.document_id
+            or page.document_version_id != extraction.document_version_id
+            for page in extraction.pages
+        ) or any(
+            table.document_id != extraction.document_id
+            or table.document_version_id != extraction.document_version_id
+            for table in extraction.tables
+        ):
+            raise ValueError("Extraction output contains mismatched document provenance")
+
+        version = await session.scalar(
+            select(DocumentVersion).where(
+                DocumentVersion.workspace_id == workspace_id,
+                DocumentVersion.document_id == extraction.document_id,
+                DocumentVersion.id == extraction.document_version_id,
+            )
+        )
+        if version is None:
+            raise ValueError("Document version is not available in the processing workspace")
+
+        await session.execute(
+            delete(DocumentChunk).where(
+                DocumentChunk.workspace_id == workspace_id,
+                DocumentChunk.document_version_id == extraction.document_version_id,
+            )
+        )
+        await session.execute(
+            delete(DocumentTable).where(
+                DocumentTable.workspace_id == workspace_id,
+                DocumentTable.document_version_id == extraction.document_version_id,
+            )
+        )
+        await session.execute(
+            delete(DocumentPage).where(
+                DocumentPage.workspace_id == workspace_id,
+                DocumentPage.document_version_id == extraction.document_version_id,
+            )
+        )
+
+        page_ids: dict[int, UUID] = {}
+        for page in extraction.pages:
+            page_ids[page.page_number] = page.page_id
+            session.add(
+                DocumentPage(
+                    id=page.page_id,
+                    workspace_id=workspace_id,
+                    document_version_id=extraction.document_version_id,
+                    page_number=page.page_number,
+                    text=page.text,
+                    extraction_status="warning" if page.warnings else "completed",
+                    metadata_json={
+                        "layout": [block.model_dump(mode="json") for block in page.layout],
+                        "headings": page.headings,
+                        "section_path": page.section_path,
+                        "table_ids": [str(table_id) for table_id in page.table_ids],
+                        "is_scanned": page.is_scanned,
+                        "ocr_confidence": page.ocr_confidence,
+                        "extraction_quality": page.extraction_quality,
+                        "warnings": [warning.model_dump(mode="json") for warning in page.warnings],
+                    },
+                )
+            )
+        await session.flush()
+
+        for table in extraction.tables:
+            page_id = page_ids.get(table.page_start)
+            if page_id is None:
+                raise ValueError("Table provenance references a missing source page")
+            session.add(
+                DocumentTable(
+                    id=table.table_id,
+                    workspace_id=workspace_id,
+                    document_version_id=extraction.document_version_id,
+                    page_id=page_id,
+                    table_number=table.table_number,
+                    caption=table.title,
+                    cells_json=[
+                        table.column_headers,
+                        *[[cell.text for cell in row] for row in table.rows],
+                    ],
+                    metadata_json={
+                        "page_start": table.page_start,
+                        "page_end": table.page_end,
+                        "page_numbers": table.page_numbers,
+                        "column_headers": table.column_headers,
+                        "row_labels": table.row_labels,
+                        "numeric_values": [
+                            [
+                                str(cell.numeric_value) if cell.numeric_value is not None else None
+                                for cell in row
+                            ]
+                            for row in table.rows
+                        ],
+                        "units_by_column": table.units_by_column,
+                        "currency_code": table.currency_code,
+                        "currency_symbol": table.currency_symbol,
+                        "footnotes": table.footnotes,
+                        "provenance": [item.model_dump(mode="json") for item in table.provenance],
+                        "warnings": [warning.model_dump(mode="json") for warning in table.warnings],
+                        "quality_score": table.quality_score,
+                        "validation_status": table.validation_status,
+                        "source": table.source,
+                    },
+                )
+            )
+        version.parser_name = extraction.parser_name
+        await session.flush()
 
 
 class ConversationRepository:

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -177,6 +178,9 @@ class DocumentTable(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     caption: Mapped[str | None] = mapped_column(String(500), nullable=True)
     cells_json: Mapped[list[list[object]]] = mapped_column(
         JSONDocument, nullable=False, default=list
+    )
+    metadata_json: Mapped[dict[str, object]] = mapped_column(
+        JSONDocument, nullable=False, default=dict, server_default=text("'{}'")
     )
 
     document_version: Mapped[DocumentVersion] = relationship(

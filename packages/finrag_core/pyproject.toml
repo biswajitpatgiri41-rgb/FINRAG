@@ -9,12 +9,13 @@ dependencies = [
   "httpx>=0.28",
   "pypdf>=5.1",
   "rank-bm25>=0.2.2",
-  "numpy>=2.1"
+  "numpy>=2.1",
+  "pymupdf>=1.25"
 ]
 
 [project.optional-dependencies]
 vectors = ["qdrant-client>=1.12", "sentence-transformers>=3.3"]
-documents = ["pymupdf>=1.25", "docling>=2.15"]
+documents = ["docling>=2.15"]
 agents = ["langgraph>=0.2", "langchain-core>=0.3"]
 evaluation = ["ragas>=0.2"]
 

@@ -854,6 +854,7 @@ dependencies = [
     { name = "httpx" },
     { name = "numpy" },
     { name = "pydantic" },
+    { name = "pymupdf" },
     { name = "pypdf" },
     { name = "rank-bm25" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -866,7 +867,6 @@ agents = [
 ]
 documents = [
     { name = "docling" },
-    { name = "pymupdf" },
 ]
 evaluation = [
     { name = "ragas" },
@@ -884,7 +884,7 @@ requires-dist = [
     { name = "langgraph", marker = "extra == 'agents'", specifier = ">=0.2" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "pydantic", specifier = ">=2.10" },
-    { name = "pymupdf", marker = "extra == 'documents'", specifier = ">=1.25" },
+    { name = "pymupdf", specifier = ">=1.25" },
     { name = "pypdf", specifier = ">=5.1" },
     { name = "qdrant-client", marker = "extra == 'vectors'", specifier = ">=1.12" },
     { name = "ragas", marker = "extra == 'evaluation'", specifier = ">=0.2" },
@@ -919,8 +919,17 @@ dependencies = [
     { name = "finrag-core" },
 ]
 
+[package.optional-dependencies]
+docling = [
+    { name = "finrag-core", extra = ["documents"] },
+]
+
 [package.metadata]
-requires-dist = [{ name = "finrag-core", editable = "packages/finrag_core" }]
+requires-dist = [
+    { name = "finrag-core", editable = "packages/finrag_core" },
+    { name = "finrag-core", extras = ["documents"], marker = "extra == 'docling'", editable = "packages/finrag_core" },
+]
+provides-extras = ["docling"]
 
 [[package]]
 name = "finrag-workspace"

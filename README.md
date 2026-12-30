@@ -53,6 +53,9 @@ uv run --package finrag-api uvicorn finrag_api.main:app --reload --host 127.0.0.
 
 # MCP server (separate terminal; transport settings are configured in .env)
 uv run --package finrag-mcp python -m finrag_mcp
+
+# PDF ingestion worker (same DATABASE_URL and FINRAG_DATA_DIR as the API)
+uv run --package finrag-worker finrag-worker
 ```
 
 ## Validation

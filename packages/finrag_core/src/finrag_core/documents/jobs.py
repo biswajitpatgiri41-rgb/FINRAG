@@ -89,6 +89,17 @@ class DocumentJobLifecycle:
         document.status = DocumentStatus.READY.value
         await session.commit()
 
+    async def mark_extraction_complete(self, session: AsyncSession, job_id: UUID) -> None:
+        job, _, document = await self._load_locked(session, job_id)
+        if (
+            job.status != ProcessingJobStatus.RUNNING.value
+            or document.status != DocumentStatus.INDEXING.value
+        ):
+            raise InvalidDocumentStateError("Document extraction is not in the indexing state")
+        job.status = ProcessingJobStatus.SUCCEEDED.value
+        job.error_code = None
+        await session.commit()
+
     async def mark_failed(
         self,
         session: AsyncSession,

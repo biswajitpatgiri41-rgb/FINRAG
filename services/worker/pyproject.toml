@@ -5,6 +5,12 @@ description = "FINRAG background ingestion and evaluation worker"
 requires-python = ">=3.13,<3.14"
 dependencies = ["finrag-core"]
 
+[project.optional-dependencies]
+docling = ["finrag-core[documents]"]
+
+[project.scripts]
+finrag-worker = "finrag_worker.main:main"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

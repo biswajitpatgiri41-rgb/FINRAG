@@ -24,11 +24,19 @@ is serialized with a workspace-row lock on PostgreSQL.
 ## Configuration
 
 - `FINRAG_DATA_DIR` — private application data directory (default `./data`).
+- `FINRAG_DOCUMENT_STORAGE_ROOT` — worker override for the private document
+  directory; by default it uses `${FINRAG_DATA_DIR}/documents`, matching the API.
 - `FINRAG_MAX_UPLOAD_MB` — per-file limit (default `50`).
 - `FINRAG_WORKSPACE_STORAGE_QUOTA_MB` — per-workspace storage quota (default
   `2048`).
 - `FINRAG_DOCUMENT_RETENTION_DAYS` — minimum soft-delete retention (default
   `30`).
+- `FINRAG_MAX_PDF_PAGES` — maximum pages parsed per PDF by the worker (default
+  `500`).
+- `FINRAG_TESSERACT_CMD` — optional Tesseract executable path. If omitted, the
+  worker searches `PATH`; scanned pages without OCR are explicitly warned.
+- `FINRAG_DOCLING_ENABLED` — set to `true` to enable optional Docling layout
+  enrichment. Install it with `uv sync --package finrag-worker --extra docling`.
 
 The API exposes workspace-scoped listing, details/status, version history,
 soft deletion, and retry endpoints under the same route prefix. Deleted objects
@@ -38,13 +46,21 @@ their stored versions and database records.
 ## Processing boundary
 
 Uploads create queued database jobs and never parse documents in the request
-handler. The shared core job lifecycle supports queued, running, indexing,
-ready, and failed transitions, persisted failure codes, and retries. The
-repository's worker entry point is still a scaffold: no queue consumer or
-document parser is enabled yet, so uploads remain queued until a later phase
-implements and operates that worker. The API does not claim successful
-extraction or indexing.
+handler. The worker claims queued PDF jobs using database row locks, verifies
+the stored byte count and checksum, then runs the shared PyMuPDF extraction
+service. Extraction is repeatable by document version and replaces prior page,
+table, and chunk records transactionally. Page numbers, table cell text,
+normalized numeric values, headers, units, currency, footnotes, warnings, and
+per-page provenance are persisted. OCR and Docling are optional and are never
+represented as successful when unavailable.
+
+The worker marks extraction jobs succeeded while the document remains
+`INDEXING`; it does not mark a document `READY` before Phase 7 vector indexing
+exists. At this phase the worker claims PDFs only; other supported upload
+formats remain queued until their extraction adapters are implemented. Start
+the worker with `uv run --package finrag-worker finrag-worker`, sharing
+`DATABASE_URL` and `FINRAG_DATA_DIR` with the API.
 
 Local SQLite tests exercise schema and service behavior only. Production
-PostgreSQL locking, object-storage deployment, antivirus scanning, and worker
-execution remain deployment/later-phase verification items.
+PostgreSQL skip-locked concurrency, object-storage deployment, antivirus
+scanning, and live Docling/Tesseract execution remain unverified.
