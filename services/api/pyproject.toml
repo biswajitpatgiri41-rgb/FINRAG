@@ -12,7 +12,7 @@ dependencies = [
   "asyncpg>=0.30",
   "alembic>=1.14",
   "httpx>=0.28",
-  "finrag-core",
+  "finrag-core[agents]",
   "argon2-cffi>=23.1",
   "email-validator>=2.2",
   "python-multipart>=0.0.20",

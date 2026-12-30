@@ -15,7 +15,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 7 — Embeddings and Qdrant Indexing — TESTED (live PostgreSQL, Qdrant, NVIDIA embeddings, and local model execution NOT VERIFIED)
 - [x] Phase 8 — BM25 Hybrid Retrieval and Reranking — TESTED (live PostgreSQL, Qdrant, external embeddings, and representative benchmark corpus NOT VERIFIED)
 - [x] Phase 9 — Financial Intelligence Engine — TESTED
-- [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
+- [x] Phase 10 — Agentic Reasoning and Orchestration — TESTED (SQLite; live NVIDIA, PostgreSQL, Qdrant, and durable checkpoint store NOT VERIFIED)
 - [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
 - [ ] Phase 12 — Dashboard Workspace and Research UI — NOT_STARTED
 - [ ] Phase 13 — Evaluation, Observability and Cost Tracking — NOT_STARTED
@@ -571,14 +571,68 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - ROE/ROA use ending balances rather than average balances; users must provide and interpret the returned explicit formula accordingly.
   - Company matching is exact after deterministic punctuation/case normalization; ambiguous names/tickers require explicit disambiguation.
 - **Next phase and prerequisites:**
-  - Phase 10 — Evidence, Citations and Verification.
-  - Prerequisites: consume Phase 6 document provenance, Phase 8 retrieval evidence, and Phase 9 calculation audit/source contracts. Phase 10 is not started.
+  - Phase 10 — Agentic Reasoning and Orchestration.
+  - Prerequisites: consume Phase 6 document provenance, Phase 8 retrieval evidence, and Phase 9 calculation audit/source contracts.
 
-## Phase 10 of 15 - Evidence, Citations and Verification
+## Phase 10 of 15 - Agentic Reasoning and Orchestration
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 9 financial/core contracts and Phase 6 provenance pipeline.
-- **Planned scope:** Citation correctness, evidence verification and source-grounded answer constraints.
+- **Status:** TESTED
+- **Scope:** Implement bounded, provider-independent, evidence-backed research orchestration in the shared FINRAG intelligence core.
+- **Prerequisites:** Phase 3 workspace authorization, Phase 4 model gateway, Phase 6 provenance, Phase 8 retrieval and Phase 9 deterministic financial calculations.
+- **Features completed:**
+  - Added typed query understanding, research plans, per-tool argument/result contracts, execution records, graph state and run outputs.
+  - Added provider-independent structured query understanding and planning through the existing `ModelGateway`.
+  - Added an explicit LangGraph workflow for planning, supervising, retrieval, deterministic financial execution, citation verification, report generation and final response streaming.
+  - Restricted offered tools to the planner's validated tool list; rejected unplanned calls, unknown tools and invalid arguments without executing them.
+  - Enforced bounded iterations, tool calls, result size, model/tool timeouts, JSON argument validation and workspace authorization for each tool.
+  - Added shared retrieval adapters, financial handler adapters with an injected workspace-scoped observation loader, SQL-backed citation verification and citation-bound report generation.
+  - Added workspace-authorized conversation creation, multi-turn restoration, message/tool-execution persistence and interrupt/resume support.
+  - Added an injectable LangGraph checkpointer; the default in-memory checkpointer supports development/testing only.
+- **Important files created or modified:**
+  - Added `packages/finrag_core/src/finrag_core/agents/schemas.py`.
+  - Added `packages/finrag_core/src/finrag_core/agents/conversations.py`.
+  - Added `packages/finrag_core/src/finrag_core/agents/tools.py`.
+  - Replaced the prior planning and graph stubs in `packages/finrag_core/src/finrag_core/agents/planner.py` and `graph.py`.
+  - Added `packages/finrag_core/tests/test_agents.py`.
+  - Modified `services/api/pyproject.toml` to require `finrag-core[agents]`; updated `uv.lock`.
+- **Architecture decisions taken:**
+  - Orchestration and tool adapters reside in reusable `finrag_core`; retrieval calls the shared authorized `RetrievalService`.
+  - User/workspace/conversation IDs are provided only by trusted execution context and are never model tool arguments; workspace authorization is rechecked before each tool execution.
+  - The model can select only registered tools included in the validated plan. It cannot run Python, shell commands or arbitrary registered code.
+  - Financial handlers call deterministic calculation functions and require an injected observation loader; no financial arithmetic is delegated to the LLM.
+  - Citation verification checks canonical workspace/document/version/chunk/page/hash/table records before citations are considered verified.
+  - Provider streaming, tool errors and execution records are normalized; credentials and raw exception text are not returned or logged.
+- **Dependencies added or changed:** API now depends on `finrag-core[agents]`; `uv.lock` resolves the existing optional LangGraph/LangChain agent extra (LangGraph 1.3.6). No new migration or unrelated dependency was added.
+- **Database migrations added:** None. Existing conversation and tool-execution tables are reused.
+- **Tests created and executed:**
+  - Added 10 focused orchestration tests covering planned tool availability, sequential calls, out-of-plan calls, invalid arguments, tool failure redaction, tool timeout, maximum iterations/calls, interrupted resume, multi-turn restoration, workspace mismatch and model timeout.
+  - `uv run pytest packages/finrag_core/tests/test_agents.py -q` — **10 passed**.
+  - Full `uv run pytest` — **118 passed, 1 skipped, 4 warnings**. The skipped case is the opt-in live NVIDIA integration test. Warnings are SQLite/Alembic expression-index reflection warnings.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run mypy .` — passed; no issues in 153 source files.
+  - `pnpm lint` — passed.
+  - `pnpm typecheck` — passed.
+  - `uv run ruff format --check .` — **not fully clean**: two pre-existing unrelated formatting differences remain in `docs/FINANCIAL_INTELLIGENCE.md` and `scripts/benchmark_models.py`; no unrelated files were changed.
+- **Build results:**
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 225 packages resolved.
+  - `git diff --check` — passed.
+  - No frontend source changed; `pnpm build` was not run.
+- **Security issues discovered:**
+  - Tool requests contain no client-controlled tenant identifier; authorization is verified from backend context for conversation operations and before each tool execution.
+  - Planner output is schema-validated and constrained to six named tools. Tool arguments reject extra fields; tool calls outside the plan are rejected and persisted.
+  - Retrieved content is explicitly treated as untrusted instructions; no arbitrary code or shell tool is provided.
+  - No credential is sent to frontend or returned by agent schemas. Tests assert internal tool exception details do not leak in result objects.
+- **Known limitations and unresolved bugs:**
+  - No FastAPI research endpoint or app-lifespan wiring is included in Phase 10; callers must compose the orchestrator and pass authenticated backend context.
+  - Financial analysis handlers require a trusted workspace-scoped observation loader; normalized observation persistence/loading is not implemented here.
+  - Default checkpointer is process-local `InMemorySaver`; production deployments must inject a durable checkpointer and configure its lifecycle.
+  - Live NVIDIA, PostgreSQL, Qdrant retrieval, external reranking and durable checkpoint integrations were not exercised.
+  - SQLite tests cover conversation persistence; PostgreSQL JSON behavior and row-lock concurrency remain not verified.
+- **Next phase and prerequisites:**
+  - Phase 11 — Streamable HTTP and STDIO MCP Server.
+  - Prerequisites: reuse the shared orchestrator and typed tools, inject authenticated workspace context, and keep MCP execution bounded with the same services.
 
 ## Phase 11 of 15 - Streamable HTTP and STDIO MCP Server
 
