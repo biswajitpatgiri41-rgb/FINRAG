@@ -1,11 +1,21 @@
+import { AppShell } from "@/components/app-shell";
+import { UnavailablePanel } from "@/components/unavailable-panel";
+
 export default function ChatSessionPage() {
   return (
-    <main className="shell">
-      <p className="eyebrow">RESEARCH SESSION</p>
-      <h1>Research chat</h1>
-      <p className="muted">
-        Persistent conversations and model/tool orchestration will be implemented in a later phase.
-      </p>
-    </main>
+    <AppShell active="research">
+      <div className="page-stack">
+        <div className="page-heading">
+          <div>
+            <p className="page-kicker">Research session</p>
+            <h1>Conversation</h1>
+          </div>
+        </div>
+        <UnavailablePanel
+          title="This conversation cannot be loaded"
+          description="The current API has no conversation restore or message-history endpoint. The session was not fabricated."
+        />
+      </div>
+    </AppShell>
   );
 }

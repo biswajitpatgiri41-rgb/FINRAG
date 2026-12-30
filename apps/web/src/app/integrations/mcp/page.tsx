@@ -1,12 +1,10 @@
+import { AppShell } from "@/components/app-shell";
+import { MCPIntegrationPanel } from "@/components/mcp/mcp-integration-panel";
+
 export default function McpIntegrationPage() {
   return (
-    <main className="shell">
-      <p className="eyebrow">INTEGRATIONS</p>
-      <h1>MCP connections</h1>
-      <p className="muted">
-        MCP endpoint configuration, client credentials and connection instructions will be
-        implemented in the integration phase.
-      </p>
-    </main>
+    <AppShell active="integrations">
+      <MCPIntegrationPanel />
+    </AppShell>
   );
 }

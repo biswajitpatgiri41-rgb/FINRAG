@@ -18,7 +18,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 10 — Agentic Reasoning and Orchestration — TESTED (SQLite; live NVIDIA, PostgreSQL, Qdrant, and durable checkpoint store NOT VERIFIED)
 - [x] Phase 11 — Evidence Verification and Security — TESTED (SQLite and mocked ASGI; live PostgreSQL, external providers, OCR quality sources NOT VERIFIED)
 - [ ] Phase 12 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
-- [ ] Phase 13 — Dashboard Workspace and Research UI — NOT_STARTED
+- [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (frontend lint, type-check, build, and format checks passed; live API integration NOT VERIFIED)
 - [ ] Phase 14 — Evaluation, Observability and Cost Tracking — NOT_STARTED
 - [ ] Phase 15 — Production Hardening and Operations — NOT_STARTED
 
@@ -728,14 +728,63 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - The API lifespan wires authentication, database, and document metadata services, but does not construct a production retrieval registry or normalized financial-observation loader. Search/retrieval/calculation/report tools therefore require deployment composition to inject the real registry.
   - Verified MCP protocol compatibility only with the official Python SDK client in the test suite. No external MCP client, live PostgreSQL, Qdrant, or STDIO client integration was exercised.
 - **Next phase and prerequisites:**
-  - Phase 13 — Dashboard Workspace and Research UI remains NOT_STARTED.
+  - Phase 13 — Dashboard Workspace and Research UI is IMPLEMENTED; the production dashboard's backend research and MCP credential features remain blocked on the service gaps below.
   - Before describing Phase 12 as complete for external production clients, add an OAuth authorization/resource-server flow with client consent and scoped credentials, then wire production retrieval and financial-observation services and test against the intended external client.
 
 ## Phase 13 of 15 - Dashboard Workspace and Research UI
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phases 3-12 and stable frontend API contracts.
-- **Planned scope:** Login/workspace shell, upload/status UI, research chat, source viewer, history and inline citations.
+- **Status:** IMPLEMENTED (frontend quality checks passed; live API integration NOT VERIFIED)
+- **Scope:** Build the responsive Next.js dashboard against real authentication, workspace, document, provider-health, and MCP-health APIs. No fabricated production metrics, documents, conversations, or reports were added.
+- **Features completed:**
+  - Added an authenticated application shell with workspace selection, section navigation, session loading/error states, and sign-out.
+  - Added login, registration, password-reset request, and reset-application forms using the backend authentication routes.
+  - Added real document listing, upload progress, filtering, processing-state polling, version history, retry, and delete interactions.
+  - Added a dashboard for actual document state and NVIDIA provider health; loading, empty, and unavailable states are explicit.
+  - Added workspace creation/member management and account session controls using existing workspace/auth endpoints.
+  - Added live provider health and MCP health panels. Missing model configuration and MCP OAuth/credential management are identified as unavailable rather than presented as working.
+  - Added routes for chat, history, and reports with clear unavailable states because the backend does not currently expose the required conversation/history/report APIs.
+  - Added typed API contracts, cookie credentials, CSRF headers, one session-refresh retry, and upload progress handling.
+  - Added responsive styling, keyboard focus states, semantic labels, reduced-motion support, and a slate/paper palette with IBM Plex typography.
+- **Important files created or modified:**
+  - `apps/web/src/lib/api.ts`, `apps/web/src/lib/format.ts`
+  - `apps/web/src/components/app-shell.tsx`, `auth-form.tsx`, `unavailable-panel.tsx`
+  - `apps/web/src/components/dashboard/workspace-dashboard.tsx`
+  - `apps/web/src/components/documents/workspace-documents.tsx`
+  - `apps/web/src/components/mcp/mcp-integration-panel.tsx`
+  - `apps/web/src/components/settings/settings-panels.tsx`, `model-settings-panel.tsx`
+  - `apps/web/src/components/ui/button.tsx`, `field.tsx`, `status-badge.tsx`
+  - `apps/web/src/app/` route pages, `apps/web/src/styles/globals.css`
+  - `apps/web/postcss.config.mjs`, `apps/web/.env.example`, `apps/web/package.json`, `pnpm-lock.yaml`
+- **Architecture decisions:**
+  - The browser calls typed internal API endpoints directly; it does not route dashboard traffic through MCP.
+  - Session credentials remain HttpOnly cookies; API requests use credentialed fetch/XHR and the readable CSRF token is sent on mutations.
+  - Workspace ID is used only as a request selector; authorization remains the backend's responsibility.
+  - Backend capabilities absent from the repository are shown as unavailable. No frontend-only simulations are used for conversations, reports, model configuration, or MCP credential administration.
+  - Upload progress uses XHR because the browser Fetch API does not expose upload progress events.
+- **Dependencies:** Added IBM Plex Sans/Mono font packages, Lucide icons, Tailwind CSS 4 and its PostCSS plugin to the web package. `pnpm-lock.yaml` was updated; `pnpm install --frozen-lockfile` passed.
+- **Database migrations:** None.
+- **Tests created and executed:**
+  - No dedicated frontend automated test framework or web test files exist in `apps/web`; no browser interaction test suite was added.
+  - `uv run pytest` — **126 passed, 1 skipped, 4 warnings**. The skip is the opt-in live NVIDIA provider test; the warnings are SQLite/Alembic expression-index reflection warnings.
+  - `uv run ruff check .` — passed.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `pnpm install --frozen-lockfile` — passed.
+  - Browser smoke check: Next.js served the dashboard shell and displayed the API-unavailable state as expected when `localhost:8000` was not running. Authentication and real API workflows could not be exercised without the backend.
+- **Lint and type-check results:**
+  - `pnpm lint` — passed with no warnings after removing unused imports.
+  - `pnpm typecheck` — passed.
+  - `pnpm exec prettier --check apps/web/src apps/web/package.json apps/web/postcss.config.mjs` — passed.
+- **Build results:**
+  - `pnpm build` — passed; Next.js generated 14 routes.
+- **Security issues and limitations:**
+  - No API key is accepted or stored in frontend state. Provider configuration controls are deliberately unavailable; provider health does not reveal credentials.
+  - Auth cookies and CSRF are handled by the API client, but browser/API integration was not verified because the FastAPI service was not running.
+  - The backend currently lacks conversation streaming/history, report listing, model-configuration, MCP OAuth, and MCP credential-management endpoints. Corresponding UI features are not falsely represented as functional.
+  - Citation source preview, charts, chat streaming/stop/regenerate, conversation search, and report workflows remain unimplemented pending backend capabilities and typed contracts.
+  - No end-to-end UI test setup exists; responsive behavior and real authenticated flows remain NOT VERIFIED beyond the successful browser shell smoke check.
+- **Next phase and prerequisites:**
+  - Phase 14 — Evaluation, Observability and Cost Tracking.
+  - Prerequisites: evaluation persistence and authorized API endpoints for the metrics to be surfaced. Phase 13 must not be interpreted as completing unavailable research/chat or MCP OAuth features.
 
 ## Phase 14 of 15 - Evaluation, Observability and Cost Tracking
 
