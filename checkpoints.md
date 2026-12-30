@@ -14,7 +14,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 6 — PDF and Table Provenance Pipeline — TESTED (SQLite; live PostgreSQL, Docling, and Tesseract OCR NOT VERIFIED)
 - [x] Phase 7 — Embeddings and Qdrant Indexing — TESTED (live PostgreSQL, Qdrant, NVIDIA embeddings, and local model execution NOT VERIFIED)
 - [x] Phase 8 — BM25 Hybrid Retrieval and Reranking — TESTED (live PostgreSQL, Qdrant, external embeddings, and representative benchmark corpus NOT VERIFIED)
-- [ ] Phase 9 — LangGraph Research Orchestration — NOT_STARTED
+- [x] Phase 9 — Financial Intelligence Engine — TESTED
 - [ ] Phase 10 — Evidence, Citations and Verification — NOT_STARTED
 - [ ] Phase 11 — Streamable HTTP and STDIO MCP Server — NOT_STARTED
 - [ ] Phase 12 — Dashboard Workspace and Research UI — NOT_STARTED
@@ -517,25 +517,73 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - In-memory BM25 rebuilding is bounded but may add latency and memory use; persistent incremental lexical indexing remains a scale improvement.
   - Relevance thresholds are configurable but need calibration against a representative, human-labeled FINRAG corpus.
 - **Next phase and prerequisites:**
-  - Phase 9 — LangGraph Research Orchestration.
-  - Prerequisites: use the shared retrieval/provider services, preserve the returned evidence citations, bound tool loops, and keep deterministic financial calculations outside the LLM.
+  - Phase 9 — Financial Intelligence Engine.
+  - Prerequisites: use the shared document provenance and financial persistence contracts; do not use an LLM for arithmetic.
 
-## Phase 9 of 15 - LangGraph Research Orchestration
+## Phase 9 of 15 - Financial Intelligence Engine
 
-- **Status:** NOT_STARTED
-- **Prerequisites:** Phase 4 provider contracts and shared core services from Phases 6-8.
-- **Planned scope:** Typed state, bounded workflows, strict tools and deterministic financial calculations.
+- **Status:** TESTED (deterministic unit tests; live financial-data integrations NOT VERIFIED)
+- **Prerequisites:** Phase 2 financial persistence models and Phase 6 document provenance.
+- **Features completed:**
+  - Added normalized, typed company, observation, fiscal-period, unit, currency, accounting-basis, source-provenance and calculation-result schemas. Company identity and lookup are workspace-scoped; period kinds distinguish flow data from point-in-time balance-sheet data.
+  - Added exact company/ticker alias resolution with explicit ambiguous/not-found outcomes; fiscal-year labels are inferred only when the configured company fiscal-year end is supplied.
+  - Normalized thousand, lakh, crore, million and billion values to base currency units; normalized currency aliases and rejected ambiguous symbols. No currency conversion is performed.
+  - Implemented revenue growth, operating/net-profit/EBITDA margins, current ratio, debt-to-equity, ROE and ROA using Python `Decimal` operations at fixed precision 50.
+  - Added year-over-year and multi-year trend analysis, explicit missing/undefined results, gap reporting, and same-period company comparisons with actual dates retained.
+  - Calculation audit inputs retain raw and normalized values/units, scale, workspace/company, fiscal period, accounting basis and source provenance.
+- **Important files created or modified:**
+  - Implemented prior stubs in `packages/finrag_core/src/finrag_core/financial/{__init__,calculations,comparisons,metrics,ratios}.py`.
+  - Added `packages/finrag_core/src/finrag_core/financial/{arithmetic,normalization}.py`.
+  - Implemented `packages/finrag_core/src/finrag_core/schemas/financial.py`.
+  - Added `packages/finrag_core/tests/test_financial.py`.
+  - Added `docs/FINANCIAL_INTELLIGENCE.md`; updated `docs/MCP_SPECIFICATION.md` and this checkpoint.
+- **Architecture decisions taken:**
+  - Deterministic financial rules live in reusable `finrag_core`; no LLM/provider arithmetic or HTTP/MCP route was added.
+  - Fiscal-year dates and labels are explicit. Company comparisons require matching fiscal labels and actual date ranges; revenue trends require consecutive comparable periods.
+  - Financial amounts are normalized only within their stated currency. Mixed currencies, workspace IDs, unspecified accounting bases, or consolidated/standalone inputs are rejected rather than implicitly converted or mixed.
+  - ROE/ROA use the explicitly sourced fiscal-period net profit and period-end equity/assets; average balances are not inferred. The formula and both source observations are retained in the audit.
+  - Currency normalization accepts recognized aliases and three-letter code syntax; membership is not validated against an external ISO-4217 registry.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None. Existing financial ORM models were not changed; persistence/repository adapters for normalized observations and audit results remain out of scope.
+- **Tests created and executed:**
+  - Added 21 focused tests for normalization scales and aliases, fiscal-year handling, company and workspace isolation, period/basis/currency checks, margins, ratios, ROE/ROA, zero denominators, missing data, trends and source-rich audits.
+  - Independently calculated example: revenue increased from 500 crore to 650 crore; expected growth **30%**, asserted exactly.
+  - Focused: `uv run pytest packages/finrag_core/tests/test_financial.py` — **21 passed**.
+  - Full suite: `uv run pytest` — **108 passed, 1 skipped, 5 warnings**. The skip is the pre-existing opt-in live-provider test. Warnings are the existing Starlette `httpx` deprecation and SQLite/Alembic expression-index reflection warnings.
+- **Lint and type-check results:**
+  - `uv run ruff check .` — passed.
+  - `uv run ruff format --check` for all 9 changed Python files — passed.
+  - `uv run mypy .` — passed; no issues in 149 source files.
+  - `pnpm lint` — passed.
+  - `pnpm typecheck` — passed.
+- **Build results:**
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 225 packages resolved.
+  - `git diff --check` — passed.
+  - No frontend source changed; `pnpm build` was not run.
+- **Security issues discovered:**
+  - Financial company schemas require a workspace ID and the backend-facing resolver/comparison/calculation functions reject cross-workspace observations. Adapters must derive that ID from authenticated backend context, not trust a client-supplied selector.
+  - Source provenance is mandatory for observations and retained in every calculation audit input.
+  - No credentials, external data access, FX provider, or untrusted LLM execution was introduced.
+- **Known limitations and unresolved bugs:**
+  - Financial observation extraction, persistence/repository workflows, and API/MCP adapters are not implemented in this phase; no live provider/database integration was exercised.
+  - Currency codes are format/alias normalized but are not checked against a maintained ISO currency registry; FX conversions are intentionally unsupported.
+  - ROE/ROA use ending balances rather than average balances; users must provide and interpret the returned explicit formula accordingly.
+  - Company matching is exact after deterministic punctuation/case normalization; ambiguous names/tickers require explicit disambiguation.
+- **Next phase and prerequisites:**
+  - Phase 10 — Evidence, Citations and Verification.
+  - Prerequisites: consume Phase 6 document provenance, Phase 8 retrieval evidence, and Phase 9 calculation audit/source contracts. Phase 10 is not started.
 
 ## Phase 10 of 15 - Evidence, Citations and Verification
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Phase 9 orchestration and Phase 6 provenance pipeline.
+- **Prerequisites:** Phase 9 financial/core contracts and Phase 6 provenance pipeline.
 - **Planned scope:** Citation correctness, evidence verification and source-grounded answer constraints.
 
 ## Phase 11 of 15 - Streamable HTTP and STDIO MCP Server
 
 - **Status:** NOT_STARTED
-- **Prerequisites:** Shared core services, Phase 3 authorization, and MCP 1.x compatibility.
+- **Prerequisites:** Shared core services including Phase 9 calculations, Phase 3 authorization, and MCP 1.x compatibility.
 - **Planned scope:** Authenticated remote HTTP transport, local STDIO testing and typed MCP tools.
 
 ## Phase 12 of 15 - Dashboard Workspace and Research UI

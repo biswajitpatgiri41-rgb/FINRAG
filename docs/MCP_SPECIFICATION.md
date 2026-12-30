@@ -13,6 +13,11 @@ Use the official MCP Python SDK with Streamable HTTP for hosted deployments. Kee
 - `generate_research_report`: create a report from an existing authorized research context.
 - `verify_citations`: verify that cited document/page/chunk references exist and match the evidence package.
 
+`calculate_financial_metrics` and `compare_companies` must call the deterministic
+`finrag_core.financial` functions with typed, provenance-bearing observations.
+Never ask an LLM to perform financial arithmetic; return calculation formulas,
+input sources, fiscal periods, units, currencies, and accounting basis.
+
 ## Tool requirements
 
 - Strict input and output schemas.
