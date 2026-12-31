@@ -1526,3 +1526,17 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Security/cost issues discovered:** The Wrangler credential is broad and includes billing/Container write scopes; it was used only for read-only inventory in this follow-up. No resource or secret was changed. R2 remains blocked by the lack of a verified hard no-overage safeguard.
 - **Known limitations and unresolved blockers:** Linux frontend build remains unverified. D1/Vectorize/Queue resources are empty but untested. Workers AI catalogue access is not live inference. Full PDF/OCR, R2, PostgreSQL, Qdrant, NVIDIA, reports, MCP, staging, backup, and rollback remain unverified or incompatible under Workers Free.
 - **Next phase and prerequisites:** Continue read-only/local compatibility and cost-gate work. Implement no remote resource or application source until the Linux build route, no-charge controls, and runtime compatibility are sufficiently evidenced.
+
+## Cloudflare Free $0 migration — Standalone API and live evidence
+
+- **Status:** IN_PROGRESS
+- **Scope:** Replace the Container-backed API with a standalone D1/Workers AI/Vectorize implementation and deploy it on `workers.dev`.
+- **Features completed:** Added D1 migration and live free resources; deployed `finrag-api-production`; implemented authentication, CSRF, workspaces, D1 documents/chunks/conversations/reports, Workers AI embedding/research, Vectorize indexing, browser document processing, and report export adapters.
+- **Important files created/modified:** `services/api/cloudflare/worker.ts`, `wrangler.jsonc`, `infra/cloudflare/d1/0001_init.sql`, `apps/web/src/lib/document-processing.ts`, `apps/web/src/lib/api.ts`, `apps/web/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, required free deployment reports.
+- **Architecture decisions:** Preserve the local CPython application; use browser-side document extraction and device-local originals for the cloud slice; no R2, Queue, Container, paid model, or paid database.
+- **Resources:** D1 `finrag-free` created and migrated; Vectorize `finrag-chunks` created at 384 dimensions/cosine; frontend Worker `finrag-web-free`; API Worker `finrag-api-production`.
+- **Live tests:** Health/ready passed; registration/login/CSRF/workspace/document/chunk D1 writes passed; live BGE-small embeddings and two-vector upsert passed; live Gemma-4 model probe passed in 588 ms; evidence-backed research returned FY2025 revenue `INR 650 crore` with persisted citations.
+- **Tests:** 216 Python passed, 2 skipped, 4 warnings; 9 report tests passed; frontend lint/typecheck/build passed; Worker typecheck passed; `pnpm audit --prod` passed; `pip-audit` passed.
+- **Build:** Linux Workers Builds first build/deployment succeeded and produced `https://finrag-web-free.samirpatgiri09.workers.dev`; a newer build for the latest commit was in progress at checkpoint time.
+- **Security/cost:** No high-confidence migration vulnerabilities found; Node and Python dependency audits pass after removing RAGAS/langchain-community and ReportLab/Pillow from the active graph. No paid/Container/R2/Queue resource was created.
+- **Known limitations:** Latest commit browser acceptance, real annual report/OCR, MCP clients, R2, queue, backup/restore, and large-load tests remain blocked or not deployed.
