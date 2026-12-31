@@ -95,24 +95,25 @@ reference document `POST /v1/chat/completions`, streaming SSE ending in
 `[DONE]`, tool definitions/calls, and structured response formats. This
 establishes vendor-documented API support, not successful live FINRAG behavior.
 
-| Capability                           | Code / vendor evidence                                                                                                                                                                                     | Audit result                                                                                           |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Normal chat completion               | Provider implements `complete()` and POSTs OpenAI-compatible chat-completions payloads. NVIDIA Qwen endpoint reference documents the endpoint and response schema.                                         | Implemented; provider tests use mocked HTTP. Live Qwen request not run.                                |
-| Streaming                            | Provider sends `stream=true`, parses SSE deltas, requires finish reason and `[DONE]`, and marks interrupted streams incomplete. NVIDIA Qwen endpoint reference documents `text/event-stream` and `[DONE]`. | Implemented; mock-tested. Live Qwen stream not run.                                                    |
-| Tool calling / structured output     | Provider serializes typed tool definitions/calls and `response_format`; Qwen API reference exposes `tools`, `tool_choice`, `json_object`, and `json_schema`.                                               | Documented and adapter-supported; model-specific live behavior not verified.                           |
-| Errors and timeouts                  | Bounded HTTP timeout, normalized response/network errors, no raw provider body in public normalized errors.                                                                                                | Implemented and mock-tested.                                                                           |
-| Retries                              | Bounded exponential retry for network/timeouts and 429/5xx, respecting bounded `Retry-After`; does not retry general client errors.                                                                        | Implemented and mock-tested.                                                                           |
-| Model selection                      | Configured primary/optional secondary model selection; current uncommitted change adds a separate secondary key.                                                                                           | Implemented; exact selected Qwen model is vendor-listed. Live authorization/availability not verified. |
-| Usage reporting                      | Parses provider `usage` on completion and streaming; requests `stream_options.include_usage`. The vendor response schema makes `usage` optional.                                                           | Supported when returned; token counts may be absent. Cost remains unknown without timestamped pricing. |
-| Production SLA, quotas, live latency | NVIDIA page describes a hosted endpoint, but this repository has no production entitlement or live test evidence.                                                                                          | Not verified. The model endpoint's hosted terms and quotas must be reviewed separately.                |
+| Capability                           | Code / vendor evidence                                                                                                                                                                                       | Audit result                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Normal chat completion               | Provider implements `complete()` and POSTs OpenAI-compatible chat-completions payloads. NVIDIA Qwen endpoint reference documents the endpoint and response schema.                                           | One live Qwen completion succeeded; a later request timed out before headers. Live availability is inconsistent. |
+| Streaming                            | Provider sends `stream=true`, parses SSE data/error events, requires finish reason and `[DONE]`, and marks interrupted streams incomplete. NVIDIA Qwen reference documents `text/event-stream` and `[DONE]`. | Mock-tested. Live SSE probes timed out before headers with and without `stream_options.include_usage`.           |
+| Tool calling / structured output     | Provider serializes typed tool definitions/calls and `response_format`; Qwen API reference exposes `tools`, `tool_choice`, `json_object`, and `json_schema`.                                                 | Adapter-supported; model-specific live behavior remains unverified.                                              |
+| Errors and timeouts                  | Separate bounded connection/read timeouts, normalized response/network errors, no raw provider body in public normalized errors.                                                                             | Implemented and mock-tested; live endpoint timed out before response headers.                                    |
+| Retries                              | Bounded jittered retry for transient network/timeouts and 408/429/5xx, respecting capped `Retry-After`; does not retry general client errors.                                                                | Implemented and mock-tested.                                                                                     |
+| Model selection                      | Configured primary/optional secondary model selection with separate keys; secondary is selected explicitly and never used as automatic fallback.                                                             | Implemented; one live completion authenticated with the configured model. Availability remains inconsistent.     |
+| Usage reporting                      | Parses provider `usage` on completion and streaming; requests `stream_options.include_usage`. The vendor response schema makes `usage` optional.                                                             | Supported when returned; token counts may be absent. Cost remains unknown without timestamped pricing.           |
+| Production SLA, quotas, live latency | NVIDIA page describes a hosted endpoint, but this repository has no production entitlement or stable live test evidence.                                                                                     | Not verified. The model endpoint's hosted terms and quotas must be reviewed separately.                          |
 
 The NVIDIA model card identifies the exact Qwen model as released in December
 2026 and lists agent/tool-use as an intended use. The API schema is sufficient
 to say that the endpoint documents chat, streaming, tools, and structured
 responses. It is not sufficient to claim FINRAG's prompts, schema constraints,
 tool-call quality, stream usage reporting, quotas, or reliability work
-correctly against the live model. The opt-in live-provider test was skipped;
-no provider request was made during this audit.
+correctly against the live model. The Phase 1 opt-in checks observed one
+successful completion, a later completion timeout, and SSE timeouts before
+response headers. Stable live inference has not been established.
 
 **Configuration mismatch:** the uncommitted chat-provider change renames the
 chat secret to `NVIDIA_PRIMARY_API_KEY`, while the indexing worker still reads
@@ -257,6 +258,17 @@ verified mode, weaker TLS modes and missing host. No source was changed before
 this separate follow-up authorization; the rest of the pre-existing working
 tree remains untouched. Remote certificate/trust-store behavior still needs a
 live staging connection.
+
+### NVIDIA gateway follow-up
+
+Phase 1 added separate connection/read timeout settings, bounded jittered
+retries, SSE error/empty-event handling, explicit model/key pairing, concurrent
+request limits, and provider-status telemetry. The full Python suite passes;
+Ruff lint, full formatting, mypy, and compileall pass. The actual live Qwen
+endpoint was inconsistent: one completion succeeded, later completion and SSE
+requests timed out before response headers. FINRAG's NVIDIA provider must remain
+blocked from an operational/production-ready claim until live inference is
+repeatable.
 
 Post-fix validation:
 

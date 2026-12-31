@@ -27,6 +27,7 @@ from .base import (
 )
 from .errors import (
     ProviderConfigurationError,
+    ProviderError,
     ProviderNotFoundError,
     ProviderResponseError,
 )
@@ -98,6 +99,10 @@ class ModelGateway:
             except Exception as error:
                 span.set_status(Status(StatusCode.ERROR))
                 span.set_attribute("error.type", type(error).__name__)
+                if isinstance(error, ProviderError):
+                    span.set_attribute("finrag.provider.error_code", error.code)
+                    if error.status_code is not None:
+                        span.set_attribute("http.response.status_code", error.status_code)
                 record_model_request(
                     provider=resolved_provider,
                     model=request.model or "unspecified",
@@ -191,6 +196,10 @@ class ModelGateway:
                 except Exception as error:
                     span.set_status(Status(StatusCode.ERROR))
                     span.set_attribute("error.type", type(error).__name__)
+                    if isinstance(error, ProviderError):
+                        span.set_attribute("finrag.provider.error_code", error.code)
+                        if error.status_code is not None:
+                            span.set_attribute("http.response.status_code", error.status_code)
                     if not completed:
                         record_model_request(
                             provider=provider_seen,

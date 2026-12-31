@@ -65,13 +65,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             workspace_quota_bytes=settings.workspace_storage_quota_mb * 1024 * 1024,
             retention_days=settings.document_retention_days,
         )
-        if any(
-            value is not None
-            for value in (
-                settings.nvidia_api_key,
-                settings.nvidia_model,
-                settings.nvidia_secondary_model,
-            )
+        if (
+            settings.nvidia_primary_api_key is not None
+            and settings.nvidia_primary_model is not None
         ):
             provider_registry.register(
                 NvidiaChatProvider(NvidiaProviderConfig.from_settings(settings))

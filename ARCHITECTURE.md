@@ -31,8 +31,10 @@ MCP tools are thin adapters over application services. They must enforce identit
 
 ## 5. Model strategy
 
-- Initial reasoning provider: NVIDIA-hosted model selected by `NVIDIA_MODEL`.
-- Initial model client: bounded OpenAI-compatible HTTP adapter.
+- Reasoning provider: NVIDIA-hosted chat model selected by `NVIDIA_PRIMARY_MODEL` (currently `qwen/qwen4-35b-a3b`), authenticated with `NVIDIA_PRIMARY_API_KEY`.
+- Initial model client: bounded OpenAI-compatible HTTP adapter with separate
+  connection/read timeouts, jittered transient retries, concurrency limits,
+  explicit model selection, and no automatic model fallback.
 - Embeddings: local BGE/E5 baseline first; evaluate NVIDIA Nemotron Embed separately.
 - Reranking: local cross-encoder baseline first; evaluate hosted Nemotron Rerank separately.
 - Parsing: PyMuPDF/Docling baseline; add OCR for scanned documents and evaluate advanced parsers on financial tables.

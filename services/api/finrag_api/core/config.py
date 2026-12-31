@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,11 +20,14 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from_email: str | None = None
     smtp_timeout_seconds: float = Field(default=10, gt=0, le=60)
-    nvidia_api_key: SecretStr | None = None
+    nvidia_primary_api_key: SecretStr | None = None
+    nvidia_secondary_api_key: SecretStr | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
-    nvidia_model: str | None = None
+    nvidia_primary_model: str | None = None
     nvidia_secondary_model: str | None = None
     nvidia_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    nvidia_connect_timeout_seconds: float = Field(default=10, gt=0, le=120)
+    nvidia_read_timeout_seconds: float = Field(default=180, gt=0, le=900)
     nvidia_max_retries: int = Field(default=2, ge=0, le=5)
     nvidia_max_concurrent_requests: int = Field(default=4, ge=1, le=128)
     data_dir: Path = Field(default=Path("./data"), validation_alias="FINRAG_DATA_DIR")
@@ -65,8 +68,9 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "nvidia_api_key",
-        "nvidia_model",
+        "nvidia_primary_api_key",
+        "nvidia_secondary_api_key",
+        "nvidia_primary_model",
         "nvidia_secondary_model",
         mode="before",
     )
@@ -77,6 +81,22 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip()
         return value
+
+    @model_validator(mode="after")
+    def validate_nvidia_model_configuration(self) -> "Settings":
+        if (self.nvidia_primary_api_key is None) != (self.nvidia_primary_model is None):
+            raise ValueError(
+                "NVIDIA_PRIMARY_API_KEY and NVIDIA_PRIMARY_MODEL must be configured together"
+            )
+        if (self.nvidia_secondary_api_key is None) != (self.nvidia_secondary_model is None):
+            raise ValueError(
+                "NVIDIA_SECONDARY_API_KEY and NVIDIA_SECONDARY_MODEL must be configured together"
+            )
+        if self.nvidia_secondary_model is not None and self.nvidia_primary_model is None:
+            raise ValueError("NVIDIA secondary model requires a configured primary model")
+        if self.nvidia_secondary_model == self.nvidia_primary_model and self.nvidia_primary_model:
+            raise ValueError("NVIDIA primary and secondary model IDs must be different")
+        return self
 
     @property
     def email_delivery_configured(self) -> bool:

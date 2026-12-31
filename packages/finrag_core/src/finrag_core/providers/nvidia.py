@@ -2,6 +2,10 @@
 
 import asyncio
 import json
+import math
+import random
+import re
+import ssl
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -10,7 +14,15 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .base import (
     ChatChoice,
@@ -40,24 +52,31 @@ from .errors import (
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 MAX_MODEL_NAME_LENGTH = 256
+MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
 
 class NvidiaSettings(Protocol):
-    nvidia_api_key: SecretStr | None
+    nvidia_primary_api_key: SecretStr | None
+    nvidia_secondary_api_key: SecretStr | None
     nvidia_base_url: str
-    nvidia_model: str | None
+    nvidia_primary_model: str | None
     nvidia_secondary_model: str | None
     nvidia_timeout_seconds: float
+    nvidia_connect_timeout_seconds: float
+    nvidia_read_timeout_seconds: float
     nvidia_max_retries: int
     nvidia_max_concurrent_requests: int
 
 
 class NvidiaProviderConfig(BaseModel):
     api_key: SecretStr
+    secondary_api_key: SecretStr | None = None
     base_url: str = DEFAULT_NVIDIA_BASE_URL
     model: str
     secondary_model: str | None = None
     timeout_seconds: float = Field(default=60, gt=0, le=300)
+    connect_timeout_seconds: float = Field(default=10, gt=0, le=120)
+    read_timeout_seconds: float = Field(default=180, gt=0, le=900)
     max_retries: int = Field(default=2, ge=0, le=5)
     max_concurrent_requests: int = Field(default=4, ge=1, le=128)
     retry_base_seconds: float = Field(default=0.25, ge=0, le=5)
@@ -93,23 +112,50 @@ class NvidiaProviderConfig(BaseModel):
         if value is None:
             return None
         normalized = value.strip()
-        if not normalized or len(normalized) > MAX_MODEL_NAME_LENGTH:
-            raise ValueError("Configured model names must be non-empty and at most 256 characters")
+        if (
+            not normalized
+            or len(normalized) > MAX_MODEL_NAME_LENGTH
+            or not MODEL_ID_PATTERN.fullmatch(normalized)
+        ):
+            raise ValueError("Configured model name is not a valid NVIDIA model ID")
         return normalized
+
+    @field_validator("secondary_api_key")
+    @classmethod
+    def validate_secondary_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("Secondary NVIDIA API key must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def validate_secondary_model_pair(self) -> "NvidiaProviderConfig":
+        if (self.secondary_api_key is None) != (self.secondary_model is None):
+            raise ValueError("Secondary NVIDIA API key and model must be configured together")
+        if self.secondary_model == self.model:
+            raise ValueError("Primary and secondary NVIDIA model IDs must be different")
+        return self
 
     @classmethod
     def from_settings(cls, settings: NvidiaSettings) -> "NvidiaProviderConfig":
-        if settings.nvidia_api_key is None or settings.nvidia_model is None:
+        if settings.nvidia_primary_api_key is None or settings.nvidia_primary_model is None:
             raise ProviderConfigurationError(
-                "NVIDIA provider requires an API key and configured model",
+                "NVIDIA provider requires a primary API key and model",
+                provider="nvidia",
+            )
+        if (settings.nvidia_secondary_api_key is None) != (settings.nvidia_secondary_model is None):
+            raise ProviderConfigurationError(
+                "NVIDIA secondary API key and model must be configured together",
                 provider="nvidia",
             )
         return cls(
-            api_key=settings.nvidia_api_key,
+            api_key=settings.nvidia_primary_api_key,
+            secondary_api_key=settings.nvidia_secondary_api_key,
             base_url=settings.nvidia_base_url,
-            model=settings.nvidia_model,
+            model=settings.nvidia_primary_model,
             secondary_model=settings.nvidia_secondary_model,
             timeout_seconds=settings.nvidia_timeout_seconds,
+            connect_timeout_seconds=settings.nvidia_connect_timeout_seconds,
+            read_timeout_seconds=settings.nvidia_read_timeout_seconds,
             max_retries=settings.nvidia_max_retries,
             max_concurrent_requests=settings.nvidia_max_concurrent_requests,
         )
@@ -127,7 +173,11 @@ class NvidiaChatProvider:
         self.config = config
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(config.timeout_seconds),
+            timeout=httpx.Timeout(
+                config.timeout_seconds,
+                connect=config.connect_timeout_seconds,
+                read=config.read_timeout_seconds,
+            ),
             follow_redirects=False,
         )
         self._semaphore = asyncio.Semaphore(config.max_concurrent_requests)
@@ -146,9 +196,18 @@ class NvidiaChatProvider:
             )
         return model
 
-    def _headers(self, *, stream: bool = False) -> dict[str, str]:
+    def _headers(self, *, model: str, stream: bool = False) -> dict[str, str]:
+        key = self.config.api_key
+        if model == self.config.secondary_model:
+            if self.config.secondary_api_key is None:
+                raise ProviderConfigurationError(
+                    "Secondary NVIDIA model has no configured API key",
+                    provider=self.provider_name,
+                    model=model,
+                )
+            key = self.config.secondary_api_key
         return {
-            "Authorization": f"Bearer {self.config.api_key.get_secret_value()}",
+            "Authorization": f"Bearer {key.get_secret_value()}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream" if stream else "application/json",
         }
@@ -210,33 +269,47 @@ class NvidiaChatProvider:
                 seconds = (retry_at.astimezone(UTC) - datetime.now(UTC)).total_seconds()
             except (TypeError, ValueError, OverflowError):
                 return None
+        if not math.isfinite(seconds):
+            return None
         return min(max(seconds, 0), maximum)
 
     def _retry_delay(self, attempt: int, retry_after: str | None = None) -> float:
         maximum = self.config.retry_max_delay_seconds
         server_delay = self._retry_after_seconds(retry_after, maximum=maximum)
         if server_delay is not None:
-            return server_delay
-        return min(self.config.retry_base_seconds * (2**attempt), maximum)
+            jitter_ceiling = min(0.25, maximum - server_delay)
+            return server_delay + random.uniform(0, jitter_ceiling)
+        ceiling = min(self.config.retry_base_seconds * (2**attempt), maximum)
+        return random.uniform(0, ceiling)
 
-    def _http_error(self, response: httpx.Response, model: str) -> ProviderError:
-        status_code = response.status_code
-        retry_after = self._retry_after_seconds(
-            response.headers.get("Retry-After"),
-            maximum=self.config.retry_max_delay_seconds,
-        )
+    @staticmethod
+    def _status_error(
+        status_code: int,
+        *,
+        model: str,
+        provider: str,
+        retry_after: float | None = None,
+    ) -> ProviderError:
         if status_code in (401, 403):
             return ProviderAuthenticationError(
                 "NVIDIA rejected the configured credentials",
-                provider=self.provider_name,
+                provider=provider,
                 model=model,
                 status_code=status_code,
                 retry_after_seconds=retry_after,
             )
-        if status_code == 400 or status_code == 422:
+        if status_code in (400, 404, 422):
             return ProviderBadRequestError(
-                "NVIDIA rejected the request",
-                provider=self.provider_name,
+                "NVIDIA rejected the request or model",
+                provider=provider,
+                model=model,
+                status_code=status_code,
+                retry_after_seconds=retry_after,
+            )
+        if status_code == 408:
+            return ProviderTimeoutError(
+                "NVIDIA request timed out",
+                provider=provider,
                 model=model,
                 status_code=status_code,
                 retry_after_seconds=retry_after,
@@ -244,7 +317,7 @@ class NvidiaChatProvider:
         if status_code == 429:
             return ProviderRateLimitError(
                 "NVIDIA rate limit exceeded",
-                provider=self.provider_name,
+                provider=provider,
                 model=model,
                 status_code=status_code,
                 retry_after_seconds=retry_after,
@@ -252,17 +325,30 @@ class NvidiaChatProvider:
         if status_code >= 500:
             return ProviderUnavailableError(
                 "NVIDIA service is unavailable",
-                provider=self.provider_name,
+                provider=provider,
                 model=model,
                 status_code=status_code,
                 retry_after_seconds=retry_after,
             )
         return ProviderRequestError(
             "NVIDIA request failed",
-            provider=self.provider_name,
+            provider=provider,
             model=model,
             status_code=status_code,
             retry_after_seconds=retry_after,
+        )
+
+    def _http_error(self, response: httpx.Response, model: str) -> ProviderError:
+        status_code = response.status_code
+        retry_after = self._retry_after_seconds(
+            response.headers.get("Retry-After"),
+            maximum=self.config.retry_max_delay_seconds,
+        )
+        return self._status_error(
+            status_code,
+            model=model,
+            provider=self.provider_name,
+            retry_after=retry_after,
         )
 
     async def _request_json(
@@ -281,26 +367,27 @@ class NvidiaChatProvider:
                     response = await self._client.request(
                         method,
                         url,
-                        headers=self._headers(),
+                        headers=self._headers(model=model),
                         json=payload,
                     )
             except httpx.TimeoutException as exc:
-                if attempt < self.config.max_retries:
+                if attempt < self.config.max_retries and self._is_retryable_transport_error(exc):
                     await asyncio.sleep(self._retry_delay(attempt))
                     continue
                 raise ProviderTimeoutError(
                     "NVIDIA request timed out", provider=self.provider_name, model=model
                 ) from exc
             except httpx.RequestError as exc:
-                if attempt < self.config.max_retries:
+                if attempt < self.config.max_retries and self._is_retryable_transport_error(exc):
                     await asyncio.sleep(self._retry_delay(attempt))
                     continue
                 raise ProviderConnectionError(
                     "Could not connect to NVIDIA", provider=self.provider_name, model=model
                 ) from exc
 
-            if (response.status_code == 429 or response.status_code >= 500) and (
-                attempt < self.config.max_retries
+            if (
+                self._is_retryable_status(response.status_code)
+                and attempt < self.config.max_retries
             ):
                 await asyncio.sleep(
                     self._retry_delay(
@@ -332,6 +419,57 @@ class NvidiaChatProvider:
         raise ProviderRequestError(
             "NVIDIA request exhausted its retry budget",
             provider=self.provider_name,
+            model=model,
+        )
+
+    @staticmethod
+    def _is_retryable_status(status_code: int) -> bool:
+        return status_code in (408, 429) or 500 <= status_code <= 599
+
+    @staticmethod
+    def _is_retryable_transport_error(error: httpx.RequestError) -> bool:
+        if isinstance(error, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
+            return False
+        current: BaseException | None = error
+        while current is not None:
+            if isinstance(current, ssl.SSLError):
+                return False
+            current = current.__cause__ or current.__context__
+        return True
+
+    @staticmethod
+    def _is_retryable_provider_error(error: ProviderError) -> bool:
+        return isinstance(
+            error,
+            (ProviderRateLimitError, ProviderTimeoutError, ProviderUnavailableError),
+        )
+
+    @staticmethod
+    def _stream_error(body: dict[str, object], *, model: str, provider: str) -> ProviderError:
+        raw_error = body.get("error")
+        status_code: object = body.get("status_code", body.get("status"))
+        raw_retry_after: object = body.get("retry_after_seconds")
+        if isinstance(raw_error, dict):
+            status_code = raw_error.get("status_code", raw_error.get("status", status_code))
+            raw_retry_after = raw_error.get("retry_after_seconds", raw_retry_after)
+        if isinstance(status_code, int):
+            retry_after = (
+                float(raw_retry_after)
+                if isinstance(raw_retry_after, int | float)
+                and not isinstance(raw_retry_after, bool)
+                and math.isfinite(raw_retry_after)
+                and raw_retry_after >= 0
+                else None
+            )
+            return NvidiaChatProvider._status_error(
+                status_code,
+                provider=provider,
+                model=model,
+                retry_after=retry_after,
+            )
+        return ProviderResponseError(
+            "NVIDIA returned a provider error event",
+            provider=provider,
             model=model,
         )
 
@@ -467,10 +605,10 @@ class NvidiaChatProvider:
                 model=model,
             )
         if body.get("error") is not None:
-            raise ProviderResponseError(
-                "NVIDIA returned a streaming error",
-                provider=provider,
+            raise NvidiaChatProvider._stream_error(
+                body,
                 model=model,
+                provider=provider,
             )
         raw_choices = body.get("choices", [])
         if not isinstance(raw_choices, list):
@@ -539,19 +677,36 @@ class NvidiaChatProvider:
             ) from exc
 
     @staticmethod
-    async def _sse_payloads(lines: AsyncIterator[str]) -> AsyncIterator[str]:
+    async def _sse_payloads(lines: AsyncIterator[str]) -> AsyncIterator[tuple[str, str]]:
         data_lines: list[str] = []
+        event_name = "message"
+
+        def finish_event() -> tuple[str, str] | None:
+            payload = "\n".join(data_lines)
+            if not payload:
+                return None
+            return event_name, payload
+
         async for line in lines:
             if line == "":
-                if data_lines:
-                    yield "\n".join(data_lines)
-                    data_lines.clear()
+                event = finish_event()
+                if event is not None:
+                    yield event
+                data_lines.clear()
+                event_name = "message"
             elif line.startswith(":"):
                 continue
-            elif line.startswith("data:"):
-                data_lines.append(line[5:].lstrip())
-        if data_lines:
-            yield "\n".join(data_lines)
+            else:
+                field, separator, value = line.partition(":")
+                if separator and value.startswith(" "):
+                    value = value[1:]
+                if field == "data":
+                    data_lines.append(value if separator else "")
+                elif field == "event":
+                    event_name = value if separator else ""
+        event = finish_event()
+        if event is not None:
+            yield event
 
     async def stream(self, request: ChatRequest) -> AsyncIterator[ChatStreamEvent]:
         model = self._selected_model(request.model)
@@ -564,69 +719,120 @@ class NvidiaChatProvider:
             has_finish_reason = False
             request_id: str | None = None
             response_model = model
+            retry_delay: float | None = None
             try:
                 async with (
                     self._semaphore,
                     self._client.stream(
                         "POST",
                         url,
-                        headers=self._headers(stream=True),
+                        headers=self._headers(model=model, stream=True),
                         json=payload,
                     ) as response,
                 ):
-                    if (response.status_code == 429 or response.status_code >= 500) and (
-                        attempt < self.config.max_retries
+                    if (
+                        self._is_retryable_status(response.status_code)
+                        and attempt < self.config.max_retries
                     ):
-                        await asyncio.sleep(
-                            self._retry_delay(
-                                attempt,
-                                response.headers.get("Retry-After"),
-                            )
+                        retry_delay = self._retry_delay(
+                            attempt,
+                            response.headers.get("Retry-After"),
                         )
-                        continue
-                    if not response.is_success:
+                    elif not response.is_success:
                         raise self._http_error(response, model)
-
-                    async for data in self._sse_payloads(response.aiter_lines()):
-                        if data == "[DONE]":
-                            if not has_finish_reason:
-                                raise ProviderIncompleteStreamError(
-                                    "NVIDIA stream ended without a finish reason",
+                    else:
+                        async for event_name, data in self._sse_payloads(response.aiter_lines()):
+                            if event_name == "error":
+                                try:
+                                    error_body = json.loads(data)
+                                except ValueError as exc:
+                                    raise ProviderResponseError(
+                                        "NVIDIA returned a malformed provider error event",
+                                        provider=self.provider_name,
+                                        model=model,
+                                    ) from exc
+                                if not isinstance(error_body, dict):
+                                    raise ProviderResponseError(
+                                        "NVIDIA returned a malformed provider error event",
+                                        provider=self.provider_name,
+                                        model=model,
+                                    )
+                                error = self._stream_error(
+                                    error_body,
+                                    model=model,
+                                    provider=self.provider_name,
+                                )
+                                if (
+                                    not emitted
+                                    and attempt < self.config.max_retries
+                                    and self._is_retryable_provider_error(error)
+                                ):
+                                    retry_after = (
+                                        str(error.retry_after_seconds)
+                                        if error.retry_after_seconds is not None
+                                        else None
+                                    )
+                                    retry_delay = self._retry_delay(attempt, retry_after)
+                                    break
+                                raise error
+                            if data == "[DONE]":
+                                if not has_finish_reason:
+                                    raise ProviderIncompleteStreamError(
+                                        "NVIDIA stream ended without a finish reason",
+                                        provider=self.provider_name,
+                                        model=model,
+                                    )
+                                yield ChatStreamEvent(
+                                    request_id=request_id,
+                                    provider=self.provider_name,
+                                    model=response_model,
+                                    choices=[],
+                                    done=True,
+                                    latency_ms=(time.perf_counter() - started) * 1000,
+                                )
+                                return
+                            try:
+                                raw_chunk = json.loads(data)
+                            except ValueError as exc:
+                                raise ProviderResponseError(
+                                    "NVIDIA returned invalid JSON in a stream",
                                     provider=self.provider_name,
                                     model=model,
+                                ) from exc
+                            try:
+                                event, finished = self._parse_stream_chunk(
+                                    raw_chunk,
+                                    model=model,
+                                    provider=self.provider_name,
                                 )
-                            yield ChatStreamEvent(
-                                request_id=request_id,
-                                provider=self.provider_name,
-                                model=response_model,
-                                choices=[],
-                                done=True,
-                                latency_ms=(time.perf_counter() - started) * 1000,
-                            )
-                            return
-                        try:
-                            raw_chunk = json.loads(data)
-                        except ValueError as exc:
-                            raise ProviderResponseError(
-                                "NVIDIA returned invalid JSON in a stream",
-                                provider=self.provider_name,
-                                model=model,
-                            ) from exc
-                        event, finished = self._parse_stream_chunk(
-                            raw_chunk,
-                            model=model,
-                            provider=self.provider_name,
-                        )
-                        request_id = event.request_id or request_id
-                        response_model = event.model or response_model
-                        has_finish_reason = has_finish_reason or finished
-                        emitted = emitted or bool(event.choices)
-                        yield event
-                raise ProviderIncompleteStreamError(
-                    "NVIDIA stream ended before its completion marker",
-                    provider=self.provider_name,
-                    model=model,
-                )
+                            except ProviderError as error:
+                                if (
+                                    not emitted
+                                    and attempt < self.config.max_retries
+                                    and self._is_retryable_provider_error(error)
+                                ):
+                                    retry_after = (
+                                        str(error.retry_after_seconds)
+                                        if error.retry_after_seconds is not None
+                                        else None
+                                    )
+                                    retry_delay = self._retry_delay(attempt, retry_after)
+                                    break
+                                raise
+                            request_id = event.request_id or request_id
+                            response_model = event.model or response_model
+                            has_finish_reason = has_finish_reason or finished
+                            emitted = emitted or bool(event.choices)
+                            yield event
+                if retry_delay is not None:
+                    await asyncio.sleep(retry_delay)
+                    continue
+                if response.is_success:
+                    raise ProviderIncompleteStreamError(
+                        "NVIDIA stream ended before its completion marker",
+                        provider=self.provider_name,
+                        model=model,
+                    )
             except httpx.TimeoutException as exc:
                 if emitted:
                     raise ProviderIncompleteStreamError(
@@ -634,7 +840,7 @@ class NvidiaChatProvider:
                         provider=self.provider_name,
                         model=model,
                     ) from exc
-                if attempt < self.config.max_retries:
+                if attempt < self.config.max_retries and self._is_retryable_transport_error(exc):
                     await asyncio.sleep(self._retry_delay(attempt))
                     continue
                 raise ProviderTimeoutError(
@@ -647,7 +853,7 @@ class NvidiaChatProvider:
                         provider=self.provider_name,
                         model=model,
                     ) from exc
-                if attempt < self.config.max_retries:
+                if attempt < self.config.max_retries and self._is_retryable_transport_error(exc):
                     await asyncio.sleep(self._retry_delay(attempt))
                     continue
                 raise ProviderConnectionError(
