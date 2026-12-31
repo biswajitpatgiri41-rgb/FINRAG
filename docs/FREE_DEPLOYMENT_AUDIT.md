@@ -8,7 +8,7 @@
 
 ## Executive summary
 
-The Cloudflare dashboard shows the currently open account on the **Workers Free plan at $0**. The Containers page states that Containers require Workers Paid. The Wrangler CLI is not authenticated, so it cannot yet prove that it targets this same account. No Cloudflare resources were created, enabled, or modified during this audit.
+The Cloudflare dashboard shows the currently open account on the **Workers Free plan at $0**. The Containers page states that Containers require Workers Paid. Wrangler authentication has now succeeded, and `wrangler whoami` reports the same account ID shown in the dashboard URL. Its OAuth token has broad write scopes, including billing and Containers; the token was not used to create, enable, or modify any Cloudflare resources.
 
 The current application is not a drop-in fit for Workers Free. Its deployment configuration uses a Cloudflare Container for the FastAPI service, while its long-running Python worker relies on PostgreSQL job locking, PDF/OCR parsers, local embedding models, and subprocess/thread behavior. Workers Free has a 10 ms CPU budget per invocation. Moving those workloads unchanged to a Worker is not a viable compatibility assumption.
 
@@ -20,14 +20,14 @@ This is a repository and account-eligibility audit, not a deployment. It does no
 
 Reviewed the existing FINRAG documentation, worker and ingestion paths, SQLAlchemy persistence, Alembic migrations, Qdrant adapter, dependency manifests, Wrangler configurations, and the prior production test report/checkpoint. The dashboard was inspected without reading mailbox content, credentials, cookies, or local `.env` files.
 
-| Evidence                           | Observed result                                                                                                                                                                                                                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cloudflare Workers Plans dashboard | Current plan is **Free, $0**. This verifies the displayed plan, not billing settings, hard spend controls, or the CLI account association.                                                                                                                                     |
-| Cloudflare Containers dashboard    | UI states that enabling Containers requires **Workers Paid**. Do not enable it.                                                                                                                                                                                                |
-| Wrangler CLI                       | `pnpm exec wrangler whoami` exited with code 0 but reported: `You are not authenticated. Please run \`wrangler login\`.` CLI account identity is therefore **not verified**.                                                                                                   |
-| Workers & Pages inventory          | Previously displayed “No projects found.” This does not establish the inventory state of other Cloudflare products.                                                                                                                                                            |
-| Resource creation                  | None. No deployment, binding, secret, domain, database, bucket, queue, index, billing activation, or plan change was performed.                                                                                                                                                |
-| Application validation             | No application tests or builds were run for this documentation-only audit. Prior results are recorded in [checkpoints.md](../checkpoints.md) and [FINAL_IMPLEMENTATION_REPORT.md](../FINAL_IMPLEMENTATION_REPORT.md); they are not new validation of Cloudflare compatibility. |
+| Evidence                           | Observed result                                                                                                                                                                                                                                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers Plans dashboard | Current plan is **Free, $0**. This verifies the displayed plan, not billing settings, hard spend controls, or the CLI account association.                                                                                                                                                                 |
+| Cloudflare Containers dashboard    | UI states that enabling Containers requires **Workers Paid**. Do not enable it.                                                                                                                                                                                                                            |
+| Wrangler CLI                       | After user-approved official OAuth login, `pnpm exec wrangler whoami` succeeded; its account ID matches the dashboard URL. The token includes broad write scopes, including `billing:write` and `containers:write`. Account identity is verified; this does not authorize paid usage or resource creation. |
+| Workers & Pages inventory          | Previously displayed “No projects found.” This does not establish the inventory state of other Cloudflare products.                                                                                                                                                                                        |
+| Resource creation                  | None. No deployment, binding, secret, domain, database, bucket, queue, index, billing activation, or plan change was performed.                                                                                                                                                                            |
+| Application validation             | No application tests or builds were run for this documentation-only audit. Prior results are recorded in [checkpoints.md](../checkpoints.md) and [FINAL_IMPLEMENTATION_REPORT.md](../FINAL_IMPLEMENTATION_REPORT.md); they are not new validation of Cloudflare compatibility.                             |
 
 ## Compatibility matrix
 
@@ -68,7 +68,7 @@ Do **not** deploy the complete FINRAG application or claim production readiness 
 
 Before any resource creation:
 
-1. Link Wrangler to the same account shown in the dashboard and verify `wrangler whoami`.
+1. Account identity is now verified with `wrangler whoami`. Keep the account on Free and do not use the token's billing/Containers capabilities.
 2. Read-only inspect the exact account's relevant resource inventories; do not reuse, change, or delete unrelated resources.
 3. Establish that each service cannot incur charges beyond its free allowance, especially R2. If no hard no-charge safeguard can be demonstrated, do not use that service.
 4. Run local compatibility spikes and tests before deploying: Python Worker health route, Next.js build/runtime, D1 schema/repository prototype, Vectorize adapter, Queue consumer, Workers AI inference, and authorization/isolation.

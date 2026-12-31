@@ -17,15 +17,14 @@
 
 ## Phase 2 — Account identity and zero-cost eligibility gate
 
-**Status: BLOCKED pending user-completed Wrangler authentication and cost-control evidence.**
+**Status: BLOCKED pending product inventory and zero-cost control evidence. Wrangler identity is verified.**
 
 Prerequisites:
 
-1. User completes Cloudflare's official Wrangler login to the same account currently shown in the dashboard.
-2. `wrangler whoami` confirms that account; do not display or persist authentication tokens.
-3. Read-only inventory of Workers, D1, R2, Vectorize, Queues, and Workers AI is reviewed before creating anything. Do not use, modify, or delete unrelated resources.
-4. Verify account billing settings and enforceable hard no-charge controls for every planned product. R2 remains blocked without a proven no-overage safeguard.
-5. Stop if any prompt requires Workers Paid, Containers, payment method, billing activation, or a potentially chargeable resource.
+1. Wrangler login is complete; `wrangler whoami` reports the account ID in the dashboard URL. Keep the token restricted to read-only eligibility checks until separate approval.
+2. Read-only inventory of Workers, D1, R2, Vectorize, Queues, and Workers AI is reviewed before creating anything. Do not use, modify, or delete unrelated resources.
+3. Verify account billing settings and enforceable hard no-charge controls for every planned product. R2 remains blocked without a proven no-overage safeguard.
+4. Stop if any prompt requires Workers Paid, Containers, payment method, billing activation, or a potentially chargeable resource.
 
 No resource creation is authorized by this roadmap phase.
 
@@ -90,4 +89,4 @@ Release only after every required feature has executed against the selected $0 i
 
 ## Immediate next action
 
-Do not start a build/deploy command. First have the user complete or authorize the official Wrangler login flow, then verify the CLI account identity. Continue with read-only product inventory and cost-control verification before any resource is created.
+Do not start a build/deploy command. Wrangler identity is verified. Continue with read-only product inventory and cost-control verification before any resource is created.
