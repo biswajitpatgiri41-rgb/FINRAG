@@ -1467,3 +1467,11 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - No load, DB saturation, queue backlog, outage, interrupted upload, duplicate delivery, or deployed worker-restart test ran.
   - Pillow advisory, Linux build, staging deployment, production control evidence, monitoring/backup, and rollback gates remain unresolved. FINRAG is **NOT READY**.
 - **Next phase and prerequisites:** No later implementation phase is started. To resume Phase 10 acceptance, provision an authorized isolated Linux/Cloudflare staging environment, PostgreSQL/R2/Qdrant/OAuth/model resources, and an authorized real annual report; install the approved Playwright test runner; resolve or formally disposition the Python advisory; then execute every unchecked item in `docs/PRODUCTION_RELEASE_CHECKLIST.md` and record evidence before reconsidering release.
+
+### Phase 10 security remediation follow-up
+
+- **User choice:** Fix all reported issues.
+- **Investigation:** Rechecked GHSA-rr9w-vmjp-9cg9 and current PyPI releases. GitHub reports no `first_patched_version`; upstream fix PR 10641 is merged but assigned to the unreleased 13.1.0 milestone. PyPI returns 404 for Pillow 13.0.1 and 13.1.0.
+- **Remediation decision:** No Pillow version/lock change was safe or available. Do not pin the merged source commit: Pillow is a native extension, the candidate release is unpublished, and this host cannot validate the required Linux production build. Preserve the existing fail-closed audit result.
+- **Archived optional dependency:** `uv tree --locked --invert --package langchain-community` confirms it is reachable through `ragas` and the optional `finrag-core[evaluation]` extra; the default API runtime does not include that extra. No known vulnerability is reported. The optional RAGAS feature was not removed without a maintained equivalent.
+- **Outcome:** No vulnerability is claimed fixed. SEC-01 and the low maintenance risk SEC-02 remain documented; production security stays BLOCKED pending a published fix/risk disposition and a maintained evaluation dependency decision.
