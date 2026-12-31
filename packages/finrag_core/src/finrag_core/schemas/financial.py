@@ -493,6 +493,28 @@ class CompanyComparison(FinancialSchema):
         return self
 
 
+class FinancialPeriodComparison(FinancialSchema):
+    company: CompanyIdentity
+    metric: FinancialMetric
+    previous_period: FiscalPeriod
+    current_period: FiscalPeriod
+    accounting_basis: AccountingBasis
+    unit: FinancialUnit
+    currency: str | None
+    difference: Decimal | None
+    percent_change: Decimal | None
+    status: CalculationStatus
+    reason: str | None = None
+    audit: FinancialCalculationAudit
+
+    @field_validator("difference", "percent_change")
+    @classmethod
+    def require_finite_comparison_values(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and not value.is_finite():
+            raise ValueError("Financial period comparison values must be finite decimals.")
+        return value
+
+
 class CompanyIdentification(FinancialSchema):
     status: CompanyMatchStatus
     company: CompanyIdentity | None = None

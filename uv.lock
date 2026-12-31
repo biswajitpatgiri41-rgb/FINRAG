@@ -944,6 +944,7 @@ version = "0.1.0"
 source = { editable = "services/mcp" }
 dependencies = [
     { name = "finrag-core", extra = ["observability"] },
+    { name = "httpx" },
     { name = "mcp" },
     { name = "pydantic" },
 ]
@@ -951,6 +952,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "finrag-core", extras = ["observability"], editable = "packages/finrag_core" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "mcp", specifier = ">=1.12,<2" },
     { name = "pydantic", specifier = ">=2.10" },
 ]

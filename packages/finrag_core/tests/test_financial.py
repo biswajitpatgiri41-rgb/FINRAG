@@ -14,6 +14,7 @@ from finrag_core.financial import (
     calculate_return_on_equity,
     calculate_revenue_growth,
     compare_companies,
+    compare_financial_periods,
     identify_company,
     identify_fiscal_year,
     normalize_currency,
@@ -504,3 +505,36 @@ def test_company_comparison_does_not_mix_consolidated_and_standalone_values() ->
                 ),
             ),
         )
+
+
+def test_financial_period_comparison_returns_audited_absolute_and_percent_changes() -> None:
+    previous = observation(FinancialMetric.REVENUE, "500", fiscal_year=2024)
+    current = observation(FinancialMetric.REVENUE, "650", fiscal_year=2025)
+
+    result = compare_financial_periods(previous, current)
+
+    assert result.status == CalculationStatus.CALCULATED
+    assert result.difference == Decimal(1500000000)
+    assert result.percent_change == Decimal(30)
+    assert result.audit.formula.startswith("current_value - previous_value")
+    assert [item.period.fiscal_year for item in result.audit.inputs] == [2024, 2025]
+
+
+def test_financial_period_comparison_handles_zero_and_missing_values() -> None:
+    zero = observation(FinancialMetric.REVENUE, "0", fiscal_year=2024)
+    current = observation(FinancialMetric.REVENUE, "650", fiscal_year=2025)
+    undefined = compare_financial_periods(zero, current)
+    assert undefined.status == CalculationStatus.UNDEFINED
+    assert undefined.difference == Decimal(6500000000)
+    assert undefined.percent_change is None
+
+    missing = observation(
+        FinancialMetric.REVENUE,
+        None,
+        fiscal_year=2024,
+        missing_reason="Not disclosed",
+    )
+    incomplete = compare_financial_periods(missing, current)
+    assert incomplete.status == CalculationStatus.MISSING_DATA
+    assert incomplete.difference is None
+    assert incomplete.percent_change is None

@@ -6,7 +6,8 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "mcp>=1.12,<2",
   "pydantic>=2.10",
-  "finrag-core[observability]"
+  "finrag-core[observability]",
+  "httpx>=0.28"
 ]
 
 [project.scripts]

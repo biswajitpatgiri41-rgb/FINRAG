@@ -6,7 +6,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from finrag_core.agents.schemas import ToolExecutionRecord
 from finrag_core.authentication.service import AuthenticatedPrincipal, AuthenticationService
 from finrag_core.authentication.workspaces import (
     InsufficientWorkspaceRoleError,
@@ -14,8 +13,9 @@ from finrag_core.authentication.workspaces import (
 )
 from finrag_core.documents.service import DocumentService
 from finrag_core.documents.storage import make_workspace_report_storage_key
-from finrag_core.persistence.models import ChatMessage, ResearchReport, ToolExecution
+from finrag_core.persistence.models import ResearchReport
 from finrag_core.persistence.reporting import ReportRepository
+from finrag_core.persistence.repositories import ConversationRepository
 from finrag_core.reports.schemas import (
     ReportCreateOptions,
     ReportFormat,
@@ -24,11 +24,15 @@ from finrag_core.reports.schemas import (
     ReportStatus,
     ReportType,
 )
+from finrag_core.reports.service import (
+    ReportAnswerMissingError,
+    ReportEvidenceMissingError,
+    ReportSourceNotFoundError,
+    enqueue_report,
+)
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finrag_api.api.v1.research import conversation_repository
 from finrag_api.core.dependencies import (
     get_authentication_service,
     get_current_principal,
@@ -39,6 +43,7 @@ from finrag_api.core.dependencies import (
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/reports", tags=["reports"])
 report_repository = ReportRepository()
+conversation_repository = ConversationRepository()
 _REPORT_CONTENT_TYPES = {
     ReportFormat.PDF: "application/pdf",
     ReportFormat.DOCX: ("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
@@ -134,81 +139,24 @@ async def create_report(
     )
     if conversation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
-    messages = await session.scalars(
-        select(ChatMessage)
-        .where(
-            ChatMessage.workspace_id == workspace_id,
-            ChatMessage.conversation_session_id == body.conversation_id,
-            ChatMessage.role.in_({"user", "assistant"}),
+    try:
+        report = await enqueue_report(
+            session,
+            workspace_id=workspace_id,
+            conversation_id=body.conversation_id,
+            user_id=principal.user.id,
+            options=body.options,
         )
-        .order_by(ChatMessage.sequence_number.desc())
-        .limit(500)
-    )
-    turn_messages = list(messages)
-    answer_message = next(
-        (
-            item
-            for item in turn_messages
-            if item.message_metadata.get("research_message_kind") == "assistant_final"
-        ),
-        None,
-    )
-    if answer_message is None or not answer_message.content.strip():
+    except ReportSourceNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        ) from None
+    except (ReportAnswerMissingError, ReportEvidenceMissingError) as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="A completed research answer is required before generating a report",
-        )
-    user_message = next(
-        (
-            item
-            for item in turn_messages
-            if item.sequence_number < answer_message.sequence_number
-            and item.message_metadata.get("research_message_kind") == "user"
-        ),
-        None,
-    )
-    if user_message is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The completed research turn could not be identified",
-        )
-    executions = await session.scalars(
-        select(ToolExecution)
-        .where(
-            ToolExecution.workspace_id == workspace_id,
-            ToolExecution.conversation_session_id == body.conversation_id,
-            ToolExecution.created_at >= user_message.created_at,
-            ToolExecution.created_at <= answer_message.created_at,
-        )
-        .order_by(ToolExecution.created_at, ToolExecution.id)
-        .limit(500)
-    )
-    source_execution_ids: list[UUID] = []
-    has_verified_citations = False
-    for execution in executions:
-        if execution.result_json is None:
-            continue
-        record = ToolExecutionRecord.model_validate(execution.result_json)
-        source_execution_ids.append(execution.id)
-        has_verified_citations = has_verified_citations or bool(
-            record.status == "succeeded"
-            and record.result is not None
-            and record.result.verified_citations
-        )
-    if not has_verified_citations:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Verified source citations are required before generating a report",
-        )
-    report = await report_repository.create(
-        session,
-        workspace_id=workspace_id,
-        conversation_id=body.conversation_id,
-        source_answer_message_id=answer_message.id,
-        source_tool_execution_ids=source_execution_ids,
-        user_id=principal.user.id,
-        options=body.options,
-    )
+            detail=str(error),
+        ) from error
     return _report_read(report)
 
 

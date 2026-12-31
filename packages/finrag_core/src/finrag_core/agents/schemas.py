@@ -15,6 +15,7 @@ ToolName = Literal[
     "retrieve_evidence",
     "search_financial_observations",
     "calculate_financial_metrics",
+    "compare_financial_periods",
     "compare_companies",
     "verify_citations",
     "generate_research_report",
@@ -52,6 +53,11 @@ class CalculateFinancialMetricsArguments(StrictToolArguments):
     observation_ids: list[UUID] = Field(min_length=1, max_length=20)
 
 
+class CompareFinancialPeriodsArguments(StrictToolArguments):
+    metric: FinancialMetric
+    observation_ids: list[UUID] = Field(min_length=2, max_length=2)
+
+
 class CompareCompaniesArguments(StrictToolArguments):
     metric: FinancialMetric
     observation_ids: list[UUID] = Field(min_length=2, max_length=2)
@@ -71,6 +77,7 @@ TOOL_ARGUMENT_SCHEMAS: dict[str, type[StrictToolArguments]] = {
     "retrieve_evidence": RetrieveEvidenceArguments,
     "search_financial_observations": SearchFinancialObservationsArguments,
     "calculate_financial_metrics": CalculateFinancialMetricsArguments,
+    "compare_financial_periods": CompareFinancialPeriodsArguments,
     "compare_companies": CompareCompaniesArguments,
     "verify_citations": VerifyCitationsArguments,
     "generate_research_report": GenerateResearchReportArguments,

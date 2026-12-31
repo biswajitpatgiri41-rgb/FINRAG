@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+from finrag_mcp.auth import OAuthResourceServerConfig
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -86,6 +87,26 @@ class Settings(BaseSettings):
     )
     rate_limit_requests: int = Field(default=120, ge=1, le=10000)
     rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    mcp_allow_session_bearer: bool = Field(
+        default=False,
+        validation_alias="FINRAG_MCP_ALLOW_SESSION_BEARER",
+    )
+    mcp_oauth_issuer: str | None = Field(default=None, validation_alias="FINRAG_MCP_OAUTH_ISSUER")
+    mcp_oauth_resource: str | None = Field(
+        default=None, validation_alias="FINRAG_MCP_OAUTH_RESOURCE"
+    )
+    mcp_oauth_introspection_url: str | None = Field(
+        default=None, validation_alias="FINRAG_MCP_OAUTH_INTROSPECTION_URL"
+    )
+    mcp_oauth_client_id: str | None = Field(
+        default=None, validation_alias="FINRAG_MCP_OAUTH_CLIENT_ID"
+    )
+    mcp_oauth_client_secret: SecretStr | None = Field(
+        default=None, validation_alias="FINRAG_MCP_OAUTH_CLIENT_SECRET"
+    )
+    mcp_oauth_timeout_seconds: float = Field(
+        default=5, gt=0, le=30, validation_alias="FINRAG_MCP_OAUTH_TIMEOUT_SECONDS"
+    )
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None, validation_alias="OTEL_EXPORTER_OTLP_ENDPOINT"
     )
@@ -156,6 +177,26 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
+        "mcp_oauth_issuer",
+        "mcp_oauth_resource",
+        "mcp_oauth_introspection_url",
+        "mcp_oauth_client_id",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_mcp_oauth_settings(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("mcp_oauth_client_secret", mode="before")
+    @classmethod
+    def normalize_optional_mcp_oauth_secret(cls, value: object) -> object:
+        return None if value is None or value == "" else value
+
+    @field_validator(
         "r2_account_id",
         "r2_bucket_name",
         "r2_access_key_id",
@@ -206,6 +247,29 @@ class Settings(BaseSettings):
             )
         if (self.qdrant_url is None) != (self.finrag_embedding_model is None):
             raise ValueError("QDRANT_URL and FINRAG_EMBEDDING_MODEL must be configured together")
+        oauth_values = (
+            self.mcp_oauth_issuer,
+            self.mcp_oauth_resource,
+            self.mcp_oauth_introspection_url,
+            self.mcp_oauth_client_id,
+            self.mcp_oauth_client_secret,
+        )
+        if any(value is not None for value in oauth_values) and any(
+            value is None for value in oauth_values
+        ):
+            raise ValueError(
+                "FINRAG_MCP_OAUTH_ISSUER, RESOURCE, INTROSPECTION_URL, CLIENT_ID, and "
+                "CLIENT_SECRET must be configured together"
+            )
+        if all(value is not None for value in oauth_values):
+            OAuthResourceServerConfig(
+                issuer=self.mcp_oauth_issuer or "",
+                resource=self.mcp_oauth_resource or "",
+                introspection_endpoint=self.mcp_oauth_introspection_url or "",
+                client_id=self.mcp_oauth_client_id or "",
+                client_secret=self.mcp_oauth_client_secret or SecretStr(""),
+                timeout_seconds=self.mcp_oauth_timeout_seconds,
+            )
         return self
 
     @property
@@ -219,6 +283,26 @@ class Settings(BaseSettings):
     @property
     def reset_link_base_url(self) -> str:
         return (self.public_web_url or self.web_origin).rstrip("/")
+
+    @property
+    def mcp_oauth_config(self) -> OAuthResourceServerConfig | None:
+        if self.mcp_oauth_issuer is None:
+            return None
+        if (
+            self.mcp_oauth_resource is None
+            or self.mcp_oauth_introspection_url is None
+            or self.mcp_oauth_client_id is None
+            or self.mcp_oauth_client_secret is None
+        ):
+            raise RuntimeError("MCP OAuth settings were not validated")
+        return OAuthResourceServerConfig(
+            issuer=self.mcp_oauth_issuer,
+            resource=self.mcp_oauth_resource,
+            introspection_endpoint=self.mcp_oauth_introspection_url,
+            client_id=self.mcp_oauth_client_id,
+            client_secret=self.mcp_oauth_client_secret,
+            timeout_seconds=self.mcp_oauth_timeout_seconds,
+        )
 
 
 def get_settings() -> Settings:

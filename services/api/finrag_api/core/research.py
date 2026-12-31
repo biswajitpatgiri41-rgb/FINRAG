@@ -32,6 +32,7 @@ from finrag_api.core.config import Settings
 @dataclass
 class ResearchRuntime:
     orchestrator: ResearchOrchestrator
+    tool_registry: ResearchToolRegistry
     embedding_provider: EmbeddingProvider
     vector_index: QdrantVectorIndex
 
@@ -118,6 +119,7 @@ async def create_research_runtime(
         raise
     return ResearchRuntime(
         orchestrator=orchestrator,
+        tool_registry=tools,
         embedding_provider=embedding_provider,
         vector_index=vector_index,
     )

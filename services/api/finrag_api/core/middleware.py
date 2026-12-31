@@ -178,14 +178,31 @@ class SecretRedactionAndAuditMiddleware:
         status_code = 0
         start_message: Message | None = None
         body_parts: list[bytes] = []
+        stream_passthrough = False
 
         async def audited_send(message: Message) -> None:
-            nonlocal status_code, start_message
+            nonlocal status_code, start_message, stream_passthrough
             if message["type"] == "http.response.start":
                 status_code = message["status"]
                 start_message = message
+                content_type = next(
+                    (
+                        value.decode("latin-1").split(";", 1)[0].strip().lower()
+                        for name, value in message["headers"]
+                        if name.lower() == b"content-type"
+                    ),
+                    "",
+                )
+                stream_passthrough = not (
+                    content_type == "application/json" or content_type.endswith("+json")
+                )
+                if stream_passthrough:
+                    await send(message)
                 return
             if message["type"] == "http.response.body":
+                if stream_passthrough:
+                    await send(message)
+                    return
                 body_parts.append(message.get("body", b""))
                 if message.get("more_body", False):
                     return

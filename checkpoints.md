@@ -22,6 +22,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (lint/type-check/format passed; standalone production build BLOCKED on Windows symlink permission; live API integration NOT VERIFIED)
 - [x] Phase 5 (current request sequence) — Frontend and Dashboard Completion — BLOCKED (local checks pass; authenticated end-to-end/live API workflows and standalone build remain NOT VERIFIED)
 - [x] Phase 6 (current request sequence) — Financial Research Report Generation — BLOCKED (local PDF/DOCX/XLSX generation, API, worker, and tests implemented; live PostgreSQL/R2 and authorized real-report validation NOT VERIFIED)
+- [x] Phase 7 (current request sequence) — MCP Server Production Implementation — BLOCKED (local official-SDK and mocked OAuth tests pass; live issuer, two independent external clients, and distributed rate limiting NOT VERIFIED)
 - [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
 - [x] Phase 15 — Production Hardening and Operations — BLOCKED (local checks recorded; Python dependency audit and deployment/live-service checks unresolved)
 
@@ -1266,3 +1267,54 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Report retention and orphan-object lifecycle across abrupt process termination need deployment policy and live R2 validation.
   - FINRAG remains not production-ready.
 - **Next phase and prerequisites:** Stop at Phase 6. Provide an authorized real financial report and provision staging PostgreSQL, private R2, and the worker runtime; apply the migration, test concurrent claims/recovery, verify authenticated tenant-isolated downloads and retries, and compare export figures/formulas/page citations against the source before marking live acceptance tested. Do not start Phase 7 until instructed.
+
+## Phase 7 (current request sequence) — MCP Server Production Implementation
+
+- **Status:** BLOCKED — implementation is present and local tests pass, but production authorization and interoperability acceptance require an actual OAuth issuer and two independent external MCP clients.
+- **Implementation status:** IMPLEMENTED locally for the typed MCP adapters, shared-service composition, OAuth resource-server validation, authorization metadata, scope checks, and workspace enforcement. This is not a custom OAuth authorization server and is not production-ready without live validation.
+- **Features completed:**
+  - Registered all ten requested MCP tools: `search_documents`, `get_document_metadata`, `retrieve_document_evidence`, `research_question`, `compare_financial_periods`, `calculate_financial_ratios`, `analyze_company_financials`, `generate_research_report`, `get_report_status`, and `list_workspace_documents`. Existing tool names remain as compatibility aliases.
+  - Reused the existing retrieval registry, LangGraph orchestrator, document service, financial observation services, and report job lifecycle; the API now injects the configured shared services into mounted MCP.
+  - Added strict bounded Pydantic tool inputs and structured output envelopes, verified citations, provenance-bearing retrieval, deterministic period comparisons, bounded reports, explicit error codes, and response-size limits.
+  - Added optional HTTPS-only OAuth resource-server authentication using an external issuer's RFC 7662 introspection endpoint. Validates active token, UUID subject, audience, issuer when supplied, expiration, client ID, and scopes; introspects each request so revocation applies on the next request.
+  - Added RFC 9728 Protected Resource Metadata at the resource-derived well-known path (for `/mcp`, `/.well-known/oauth-protected-resource/mcp`) and a matching `WWW-Authenticate` challenge. OAuth authorization-code/PKCE, consent, client registration, token issuance, and revocation are delegated to the external issuer.
+  - Added per-tool scope and FINRAG workspace membership/role checks. `FINRAG_MCP_ALLOW_SESSION_BEARER` defaults to false and is explicitly not OAuth; OAuth takes precedence when configured.
+  - Added tracing, tool-call metrics, sanitized authentication/introspection logs, and workspace audit events. Preserved HTTP SSE streaming by making non-JSON responses pass through rather than buffering them in the response middleware.
+  - Refactored report-job creation into a reusable core service so MCP and API share source-answer/citation validation and immutable evidence snapshots.
+- **Important files created or modified:**
+  - `services/mcp/finrag_mcp/server.py`, `auth.py`, `schemas/__init__.py`
+  - `services/mcp/tests/test_auth.py`, `tests/test_server.py`, `services/mcp/pyproject.toml`
+  - `services/api/finrag_api/core/config.py`, `services/api/finrag_api/main.py`, `core/research.py`, `core/middleware.py`, `api/v1/reports.py`, `services/api/tests/test_middleware.py`
+  - `packages/finrag_core/src/finrag_core/financial/comparisons.py`, `schemas/financial.py`, `financial/__init__.py`, `agents/schemas.py`, `agents/tools.py`, `agents/graph.py`, `reports/service.py`
+  - `packages/finrag_core/tests/test_financial.py`, `.env.example`, `uv.lock`, `docs/MCP_SPECIFICATION.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - FINRAG acts only as the protected resource/resource server. No partial OAuth authorization server was invented; the operator supplies a standards-compliant issuer with introspection and MCP authorization discovery support.
+  - OAuth scopes are additive to workspace authorization, never a substitute for membership/role checks. Workspace IDs are selectors only.
+  - Tenant-aware business logic remains in shared core services. MCP wrappers adapt schemas and map explicit domain errors; they do not implement a separate retrieval or research engine.
+  - The current API in-process rate limiter remains applicable to mounted MCP, but a distributed limiter is needed across replicas.
+  - Report status is available through MCP; private export bytes/download URLs are intentionally not exposed by this tool set.
+- **Dependencies added or changed:** Declared `httpx>=0.28` as an explicit MCP-service dependency for OAuth introspection; refreshed `uv.lock` (239 packages). No frontend dependencies changed.
+- **Database migrations added:** None.
+- **Tests and validation executed:**
+  - Focused MCP authorization/server, RFC 9728 metadata-path, SSE middleware, report API, and financial tests: **38 passed**.
+  - Full Python suite: **213 passed, 2 skipped, 4 warnings** (215 collected). The skips are opt-in live NVIDIA tests; warnings are existing SQLite/Alembic expression-index reflection warnings.
+  - `uv run --all-packages ruff check .`: passed.
+  - `uv run --all-packages ruff format --check services packages`: passed; 191 files already formatted.
+  - `uv run --all-packages mypy services packages`: passed; no issues in 186 source files.
+  - `uv run --all-packages python -m compileall -q services packages`: passed.
+  - `uv lock --check`: passed; 239 packages resolved.
+  - `pnpm lint`, `pnpm typecheck`, and `pnpm exec prettier --check docs/MCP_SPECIFICATION.md`: passed.
+  - `git diff --check`: passed after the final metadata-path and documentation changes.
+  - MCP interoperability tests use the official Python SDK client against an in-process ASGI transport and mocked issuer introspection. They are not two independent external clients or a live identity provider.
+- **Lint and type-check results:** Ruff, mypy, ESLint, TypeScript, Python compilation, lock validation, and targeted documentation formatting passed. A standalone mypy invocation limited to the MCP package was not representative of the workspace configuration and reported untyped installed-package imports; the supported full workspace mypy command passed.
+- **Build results:** No frontend or build configuration changed. Frontend lint and TypeScript checks passed; no production frontend build was required for this backend/MCP change.
+- **Security issues discovered:** No confirmed new credential disclosure or cross-workspace authorization bypass in reviewed changes. OAuth issuer/client credentials remain server-side; bearer tokens and authorization headers are not logged or returned. Scope checks cannot be bypassed by presenting the native-session client ID. Live token issuance, consent, issuer behavior, and external-client authorization remain unverified.
+- **Known limitations and unresolved bugs:**
+  - Live OAuth issuer/metadata discovery, client registration/consent, token refresh/revocation, issuer outage behavior, and two independent MCP clients were not tested.
+  - No live PostgreSQL, Qdrant, embedding, NVIDIA inference, report worker, or real-document research workflow was configured for end-to-end MCP acceptance.
+  - The in-process API rate limiter is not sufficient for a multi-replica deployment; configure a distributed limiter before production.
+  - MCP reports expose status only; an authorized download path for exported bytes remains outside this tool implementation.
+  - The standalone STDIO entry point remains a development path and does not compose the production API's retrieval/orchestration services.
+  - Docker is unavailable in this environment; no container/deployment validation was run.
+  - FINRAG is not production-ready.
+- **Next phase and prerequisites:** Stop at Phase 7. Configure a real standards-compliant OAuth issuer and staging deployment, test authorization discovery and consent/token lifecycle with two independent MCP clients, and validate tool permissions, tenant isolation, cancellation, revocation, provider failures, and report status against live PostgreSQL/Qdrant/NVIDIA services. Add distributed rate limiting and decide how MCP clients should securely retrieve report exports before production acceptance.

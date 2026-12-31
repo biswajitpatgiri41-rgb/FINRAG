@@ -16,6 +16,7 @@ from finrag_core.observability import configure_telemetry
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
 from finrag_core.providers.nvidia import NvidiaChatProvider, NvidiaProviderConfig
 from finrag_core.providers.registry import ProviderRegistry
+from finrag_mcp.auth import OAuthIntrospectionTokenVerifier
 from finrag_mcp.server import MCPRuntime, create_mcp_http_app
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
@@ -63,6 +64,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     research_runtime: ResearchRuntime | None = None
     provider_registry = ProviderRegistry()
     document_service: DocumentService | None = None
+    oauth_verifier: OAuthIntrospectionTokenVerifier | None = None
     try:
         max_upload_bytes = settings.max_upload_mb * 1024 * 1024
         document_storage = create_document_storage(
@@ -109,6 +111,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             if settings.auth_token_pepper is not None
             else None
         )
+        oauth_config = settings.mcp_oauth_config
+        if oauth_config is not None:
+            oauth_verifier = OAuthIntrospectionTokenVerifier(oauth_config)
         application.state.database = database
         application.state.authentication_service = authentication_service
         application.state.provider_registry = provider_registry
@@ -122,6 +127,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         mcp_runtime.database = database
         mcp_runtime.authentication = authentication_service
         mcp_runtime.document_service = document_service
+        mcp_runtime.tool_registry = (
+            research_runtime.tool_registry if research_runtime is not None else None
+        )
+        mcp_runtime.orchestrator = (
+            research_runtime.orchestrator if research_runtime is not None else None
+        )
+        mcp_runtime.oauth_config = oauth_config
+        mcp_runtime.oauth_token_verifier = oauth_verifier
+        mcp_runtime.allow_session_bearer = settings.mcp_allow_session_bearer
         application.state.document_job_lifecycle = DocumentJobLifecycle()
         yield
     finally:
@@ -151,7 +165,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                         mcp_runtime.database = None
                         mcp_runtime.authentication = None
                         mcp_runtime.document_service = None
+                        mcp_runtime.tool_registry = None
+                        mcp_runtime.orchestrator = None
+                        mcp_runtime.oauth_config = None
+                        mcp_runtime.oauth_token_verifier = None
+                        mcp_runtime.allow_session_bearer = False
                         application.state.document_job_lifecycle = None
+                        if oauth_verifier is not None:
+                            await oauth_verifier.aclose()
                         if telemetry_runtime is not None:
                             telemetry_runtime.shutdown()
 

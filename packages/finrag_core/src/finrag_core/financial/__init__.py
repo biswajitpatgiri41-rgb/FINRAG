@@ -8,6 +8,7 @@ from finrag_core.financial.calculations import (
 from finrag_core.financial.comparisons import (
     analyze_trend,
     compare_companies,
+    compare_financial_periods,
     year_over_year_change,
 )
 from finrag_core.financial.metrics import (
@@ -51,6 +52,7 @@ __all__ = [
     "calculate_return_on_equity",
     "calculate_revenue_growth",
     "compare_companies",
+    "compare_financial_periods",
     "get_metric_definition",
     "identify_company",
     "identify_fiscal_year",

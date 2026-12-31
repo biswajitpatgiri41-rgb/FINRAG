@@ -19,6 +19,7 @@ from finrag_core.agents.schemas import (
     TOOL_ARGUMENT_SCHEMAS,
     CalculateFinancialMetricsArguments,
     CompareCompaniesArguments,
+    CompareFinancialPeriodsArguments,
     GenerateResearchReportArguments,
     ResearchToolResult,
     RetrieveEvidenceArguments,
@@ -33,7 +34,7 @@ from finrag_core.authentication.workspaces import (
     WorkspaceAuthorizationService,
 )
 from finrag_core.financial.calculations import calculate_margin, calculate_ratio
-from finrag_core.financial.comparisons import compare_companies
+from finrag_core.financial.comparisons import compare_companies, compare_financial_periods
 from finrag_core.financial.metrics import get_metric_definition
 from finrag_core.financial.research import search_financial_observations
 from finrag_core.guardrails.prompt_injection import assess_prompt_injection
@@ -521,8 +522,34 @@ def financial_tool_handlers(
             insufficient_evidence=result.status != CalculationStatus.CALCULATED,
         )
 
+    async def compare_periods(
+        context: ResearchExecutionContext, arguments: StrictToolArguments
+    ) -> ResearchToolResult:
+        if not isinstance(arguments, CompareFinancialPeriodsArguments):
+            raise TypeError("compare_financial_periods arguments were not validated")
+        values = await load(context, arguments.observation_ids)
+        previous, current = (values[identifier] for identifier in arguments.observation_ids)
+        if previous.metric != arguments.metric or current.metric != arguments.metric:
+            raise ValueError("Both financial observations must match the requested metric.")
+        result = compare_financial_periods(previous, current)
+        return ResearchToolResult(
+            status=(
+                "succeeded"
+                if result.status == CalculationStatus.CALCULATED
+                else "insufficient_evidence"
+            ),
+            summary=(
+                f"Compared {result.metric.value} across the requested fiscal periods."
+                if result.status == CalculationStatus.CALCULATED
+                else result.reason or "The period comparison could not be completed."
+            ),
+            data=result.model_dump(mode="json"),
+            insufficient_evidence=result.status != CalculationStatus.CALCULATED,
+        )
+
     return {
         "calculate_financial_metrics": calculate,
+        "compare_financial_periods": compare_periods,
         "compare_companies": compare,
     }
 
@@ -840,6 +867,10 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
     "calculate_financial_metrics": (
         "Calculate a metric deterministically from workspace financial observation IDs."
+    ),
+    "compare_financial_periods": (
+        "Compare two periods for one company using sourced observations; returns the absolute "
+        "difference, percent change, units, accounting basis, and calculation inputs."
     ),
     "compare_companies": (
         "Compare two companies using workspace financial observation IDs and aligned periods."

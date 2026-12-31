@@ -58,6 +58,7 @@ TOOL_CATEGORIES: dict[str, Literal["retrieval", "financial", "verification", "re
     "retrieve_evidence": "retrieval",
     "search_financial_observations": "financial",
     "calculate_financial_metrics": "financial",
+    "compare_financial_periods": "financial",
     "compare_companies": "financial",
     "verify_citations": "verification",
     "generate_research_report": "report",
