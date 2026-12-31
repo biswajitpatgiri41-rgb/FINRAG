@@ -20,6 +20,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 11 — Evidence Verification and Security — TESTED (SQLite and mocked ASGI; live PostgreSQL, external providers, OCR quality sources NOT VERIFIED)
 - [x] Phase 12 — Streamable HTTP and STDIO MCP Server — BLOCKED (official SDK in-process client test passed; OAuth and production research-service composition remain unavailable)
 - [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (lint/type-check/format passed; standalone production build BLOCKED on Windows symlink permission; live API integration NOT VERIFIED)
+- [x] Phase 5 (current request sequence) — Frontend and Dashboard Completion — BLOCKED (local checks pass; authenticated end-to-end/live API workflows and standalone build remain NOT VERIFIED)
 - [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
 - [x] Phase 15 — Production Hardening and Operations — BLOCKED (local checks recorded; Python dependency audit and deployment/live-service checks unresolved)
 
@@ -1156,3 +1157,51 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Abrupt worker termination can leave `running` jobs without automatic lease recovery. A persistent failure is dead-lettered after five attempts, but crashes bypass the normal failure transition until an operator intervenes.
   - Classification and fiscal-period extraction are deterministic heuristic observations, not authoritative financial metadata; ambiguities require review. PDF OCR quality and financial table correctness require a real, representative evaluation corpus.
 - **Next phase and prerequisites:** Supply an authorized real annual report (including a scanned/table-heavy sample where available), provision staging PostgreSQL/R2/Qdrant, and execute the complete upload→validation→storage→extract/OCR/table→metadata→chunk/embed/index→search workflow with tenant-denial and outage/retry checks. Decide whether to retain PostgreSQL polling or add Cloudflare Queues via a transactional outbox; do not mark production-ready before these gates pass.
+
+## Phase 5 (current request sequence) — Frontend and Dashboard Completion
+
+- **Status:** BLOCKED — the connected UI and local checks are implemented, but authenticated real-service acceptance tests are unavailable and the Windows standalone build failed while creating symlinks.
+- **Implementation status:** IMPLEMENTED for the API-backed frontend workflows listed below. Controls requiring APIs that do not exist remain explicitly unavailable rather than being simulated.
+- **Features completed:**
+  - Added an authenticated `POST /api/v1/chat/stream` Server-Sent Events route that forwards the shared orchestrator token callback, emits typed token/completion/error events, and cancels research when the stream consumer disconnects.
+  - Added typed frontend API contracts and authenticated calls for research, persisted conversation history, research results, workspace usage, document downloads, and SSE parsing. The stream parser validates payload shapes, reports malformed/interrupted responses, retries an expired session once, and supports `AbortSignal`.
+  - Replaced the research, chat-session, and history placeholders with workspace-scoped real API interfaces for new/follow-up questions, source selection, streaming, stop, retry, regenerate, citation display, authorized PDF/page preview, copy, download, search, resume, and delete.
+  - Replaced the report placeholder with persisted completed conversation results and evidence-linked Markdown downloads. No fabricated report records or separate report-artifact API were introduced.
+  - Added recent research and owner/admin-only measured usage to the dashboard, authenticated document preview/download actions, account identity display, keyboard navigation for settings tabs, and same-origin validation for post-login redirect URLs.
+  - Prevented stale in-flight document, conversation, report, citation-preview, and stream responses from populating the UI after the active workspace changes.
+  - Preserved the existing visual system and added responsive chat, source-scope, history, report, usage, and document-preview styles.
+- **Important files created or modified:**
+  - `services/api/finrag_api/api/v1/chat.py`, `services/api/finrag_api/api/v1/research.py`
+  - `services/api/tests/test_research_api.py`
+  - `apps/web/src/lib/api.ts`, `apps/web/src/lib/research-export.ts`
+  - `apps/web/src/components/research/research-workspace.tsx`, `research-history.tsx`
+  - `apps/web/src/app/research/page.tsx`, `apps/web/src/app/chat/[sessionId]/page.tsx`, `apps/web/src/app/research/history/page.tsx`, `apps/web/src/app/reports/page.tsx`, `apps/web/src/app/settings/page.tsx`
+  - `apps/web/src/components/dashboard/workspace-dashboard.tsx`, `documents/workspace-documents.tsx`, `settings/settings-panels.tsx`, `auth-form.tsx`
+  - `apps/web/src/styles/globals.css`, `ARCHITECTURE.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - Reused the existing authenticated FastAPI research service and `ResearchOrchestrator`; no second copy of research/business logic was introduced.
+  - Kept provider secrets server-side. The browser only receives authorized research results, usage summaries, and document downloads.
+  - Reports are derived from persisted conversation results because no report-artifact persistence API exists.
+  - Did not add controls that would imply unsupported backend functions: model mutation, MCP credential lifecycle, editable profile settings, and persisted report artifacts remain backend/API gaps.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None.
+- **Tests and validation executed:**
+  - `uv run pytest` — **189 passed, 2 skipped, 4 warnings** (191 collected). The skipped cases are opt-in live NVIDIA tests; warnings are SQLite/Alembic expression-index reflection warnings.
+  - `services/api/tests/test_research_api.py` — **6 passed**, including token and completion event delivery, research callback forwarding, and cancellation on consumer disconnect.
+  - `uv run --all-packages ruff check .` — passed.
+  - `uv run --all-packages mypy services packages` — passed; no issues in 171 source files.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `pnpm lint` and `pnpm typecheck` — passed.
+  - Targeted Ruff format and Prettier checks — passed; `git diff --check` — passed.
+  - Playwright browser smoke check — login page loaded, accessible email/password controls and enabled submit were present, and no horizontal overflow occurred at 390px. This did not authenticate against the backend.
+  - `pnpm --filter @finrag/web build` — **failed** after compilation, linting, and static-page generation because Next.js standalone tracing could not create package symlinks (`EPERM`) on this Windows environment. A successful production artifact is NOT VERIFIED.
+- **Lint and type-check results:** ESLint, TypeScript, Ruff, and mypy passed.
+- **Build results:** Frontend compilation and static page generation completed, but standalone packaging failed on Windows symlink permissions. No successful deployable standalone build is claimed.
+- **Security issues discovered:** No new confirmed credential exposure or authorization bypass. The new stream is authenticated and CSRF-checked; conversation/document/usage authorization remains enforced by backend services. Post-login redirects are restricted to the current origin.
+- **Known limitations and unresolved bugs:**
+  - Authenticated document upload→processing→research→citation workflows were not exercised in a browser against a live backend. PostgreSQL, Qdrant, embedding services, NVIDIA inference, and real user credentials were unavailable for this phase.
+  - User profile editing, administrator model configuration, MCP credential revocation/management, and persisted report artifact management are not implemented by existing backend APIs; the UI does not pretend otherwise.
+  - The Reports screen fetches recent conversation research results and exports Markdown in the browser; it is not a persisted report-generation system.
+  - Browser smoke testing covered only the unauthenticated login page at a mobile viewport. Authenticated desktop/tablet/mobile flows remain NOT VERIFIED.
+  - The standalone production build remains blocked by local Windows symlink permissions; retry in a supported build environment before release.
+- **Next phase and prerequisites:** No next phase started. Configure an authenticated staging API backed by PostgreSQL, Qdrant, embeddings, and NVIDIA; validate the real user flow at desktop/mobile sizes, and run standalone build/package validation in an environment that permits required symlinks. Implement backend contracts first for profile editing, model administration, MCP credentials, and persisted reports if those capabilities are required.

@@ -46,12 +46,35 @@ export default function SettingsPage() {
             </p>
           </div>
         </div>
-        <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label="Settings sections"
+          onKeyDown={(event) => {
+            const currentIndex = settingsTabs.findIndex((item) => item.id === tab);
+            const nextIndex =
+              event.key === "ArrowRight"
+                ? (currentIndex + 1) % settingsTabs.length
+                : event.key === "ArrowLeft"
+                  ? (currentIndex - 1 + settingsTabs.length) % settingsTabs.length
+                  : event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? settingsTabs.length - 1
+                      : -1;
+            if (nextIndex < 0) return;
+            event.preventDefault();
+            const nextTab = settingsTabs[nextIndex];
+            setTab(nextTab.id);
+            document.getElementById(`settings-tab-${nextTab.id}`)?.focus();
+          }}
+        >
           {settingsTabs.map((item) => (
             <button
               key={item.id}
               type="button"
               role="tab"
+              tabIndex={tab === item.id ? 0 : -1}
               aria-selected={tab === item.id}
               aria-controls={`settings-panel-${item.id}`}
               id={`settings-tab-${item.id}`}

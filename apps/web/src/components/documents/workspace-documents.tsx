@@ -1,6 +1,6 @@
 "use client";
 
-import { FileClock, FileText, RotateCcw, Search, Trash2, UploadCloud } from "lucide-react";
+import { Eye, FileClock, FileText, RotateCcw, Search, Trash2, UploadCloud, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 
 import { useWorkspace } from "@/components/app-shell";
@@ -34,6 +34,11 @@ export function WorkspaceDocuments() {
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [versionError, setVersionError] = useState("");
   const [busyDocument, setBusyDocument] = useState("");
+  const [preview, setPreview] = useState<{ url: string; filename: string } | null>(null);
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
+  const previewTriggerRef = useRef<HTMLElement | null>(null);
+  const activeWorkspaceIdRef = useRef<string | null>(activeWorkspace?.id ?? null);
+  activeWorkspaceIdRef.current = activeWorkspace?.id ?? null;
 
   const loadDocuments = useCallback(async () => {
     if (!activeWorkspace) {
@@ -42,22 +47,33 @@ export function WorkspaceDocuments() {
       setLoading(false);
       return;
     }
+    const workspaceId = activeWorkspace.id;
     setError("");
     try {
-      const result = await api.documents.list(activeWorkspace.id, 100);
+      const result = await api.documents.list(workspaceId, 100);
+      if (activeWorkspaceIdRef.current !== workspaceId) return;
       setDocuments(result.items);
       setTotal(result.total);
     } catch (requestError) {
-      setError(getErrorMessage(requestError));
+      if (activeWorkspaceIdRef.current === workspaceId) setError(getErrorMessage(requestError));
     } finally {
-      setLoading(false);
+      if (activeWorkspaceIdRef.current === workspaceId) setLoading(false);
     }
   }, [activeWorkspace]);
 
   useEffect(() => {
+    setDocuments([]);
+    setTotal(0);
     setLoading(true);
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    setUploads([]);
+    setVersionsFor(null);
+    setVersions([]);
+    setPreview(null);
+  }, [activeWorkspace?.id]);
 
   const isProcessing = documents.some((document) => activeStatuses.has(document.status));
   useEffect(() => {
@@ -65,6 +81,18 @@ export function WorkspaceDocuments() {
     const timer = window.setInterval(() => void loadDocuments(), 5000);
     return () => window.clearInterval(timer);
   }, [isProcessing, loadDocuments]);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (preview && dialog && !dialog.open) dialog.showModal();
+    else if (!preview && dialog?.open) dialog.close();
+  }, [preview]);
+
+  useEffect(() => {
+    return () => {
+      if (preview?.url) URL.revokeObjectURL(preview.url);
+    };
+  }, [preview]);
 
   async function uploadFiles(files: FileList | File[]) {
     if (!activeWorkspace) return;
@@ -107,6 +135,7 @@ export function WorkspaceDocuments() {
 
   async function showVersions(document: DocumentRecord) {
     if (!activeWorkspace) return;
+    const workspaceId = activeWorkspace.id;
     if (versionsFor === document.id) {
       setVersionsFor(null);
       return;
@@ -115,38 +144,79 @@ export function WorkspaceDocuments() {
     setVersions([]);
     setVersionError("");
     try {
-      const response = await api.documents.versions(activeWorkspace.id, document.id);
+      const response = await api.documents.versions(workspaceId, document.id);
+      if (activeWorkspaceIdRef.current !== workspaceId) return;
       setVersions(response.items);
     } catch (versionRequestError) {
-      setVersionError(getErrorMessage(versionRequestError));
+      if (activeWorkspaceIdRef.current === workspaceId) {
+        setVersionError(getErrorMessage(versionRequestError));
+      }
     }
   }
 
   async function retryDocument(document: DocumentRecord) {
     if (!activeWorkspace) return;
+    const workspaceId = activeWorkspace.id;
     setBusyDocument(document.id);
     setError("");
     try {
-      await api.documents.retry(activeWorkspace.id, document.id);
+      await api.documents.retry(workspaceId, document.id);
       await loadDocuments();
     } catch (retryError) {
-      setError(getErrorMessage(retryError));
+      if (activeWorkspaceIdRef.current === workspaceId) setError(getErrorMessage(retryError));
     } finally {
-      setBusyDocument("");
+      if (activeWorkspaceIdRef.current === workspaceId) setBusyDocument("");
     }
+  }
+
+  async function previewDocument(document: DocumentRecord, trigger: HTMLElement) {
+    if (!activeWorkspace) return;
+    const workspaceId = activeWorkspace.id;
+    setError("");
+    setBusyDocument(document.id);
+    try {
+      const blob = await api.documents.download(workspaceId, document.id);
+      if (activeWorkspaceIdRef.current !== workspaceId) return;
+      if (
+        document.media_type === "application/pdf" ||
+        document.original_filename.toLowerCase().endsWith(".pdf")
+      ) {
+        previewTriggerRef.current = trigger;
+        setPreview({ url: URL.createObjectURL(blob), filename: document.original_filename });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = window.document.createElement("a");
+        link.href = url;
+        link.download = document.original_filename;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (requestError) {
+      if (activeWorkspaceIdRef.current === workspaceId) setError(getErrorMessage(requestError));
+    } finally {
+      if (activeWorkspaceIdRef.current === workspaceId) setBusyDocument("");
+    }
+  }
+
+  function closePreview() {
+    const url = preview?.url;
+    setPreview(null);
+    if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    previewTriggerRef.current?.focus();
   }
 
   async function deleteDocument(document: DocumentRecord) {
     if (!activeWorkspace || !window.confirm(`Delete “${document.original_filename}”?`)) return;
+    const workspaceId = activeWorkspace.id;
     setBusyDocument(document.id);
     setError("");
     try {
-      await api.documents.remove(activeWorkspace.id, document.id);
+      await api.documents.remove(workspaceId, document.id);
       await loadDocuments();
     } catch (deleteError) {
-      setError(getErrorMessage(deleteError));
+      if (activeWorkspaceIdRef.current === workspaceId) setError(getErrorMessage(deleteError));
     } finally {
-      setBusyDocument("");
+      if (activeWorkspaceIdRef.current === workspaceId) setBusyDocument("");
     }
   }
 
@@ -334,6 +404,7 @@ export function WorkspaceDocuments() {
                     versionError={versionsFor === document.id ? versionError : ""}
                     busy={busyDocument === document.id}
                     onVersions={() => void showVersions(document)}
+                    onPreview={(trigger) => void previewDocument(document, trigger)}
                     onRetry={() => void retryDocument(document)}
                     onDelete={() => void deleteDocument(document)}
                   />
@@ -343,6 +414,32 @@ export function WorkspaceDocuments() {
           </div>
         )}
       </section>
+      <dialog
+        ref={previewDialogRef}
+        className="source-preview-dialog document-preview-dialog"
+        aria-label={preview ? `Document preview: ${preview.filename}` : "Document preview"}
+        onCancel={(event) => {
+          event.preventDefault();
+          closePreview();
+        }}
+      >
+        {preview ? (
+          <>
+            <header className="source-preview-dialog__header">
+              <strong>{preview.filename}</strong>
+              <Button
+                type="button"
+                variant="quiet"
+                aria-label="Close document preview"
+                onClick={closePreview}
+              >
+                <X size={17} aria-hidden="true" />
+              </Button>
+            </header>
+            <iframe title={`Document preview: ${preview.filename}`} src={preview.url} />
+          </>
+        ) : null}
+      </dialog>
     </div>
   );
 }
@@ -352,6 +449,7 @@ function DocumentRow({
   versions,
   versionError,
   busy,
+  onPreview,
   onVersions,
   onRetry,
   onDelete,
@@ -360,6 +458,7 @@ function DocumentRow({
   versions: DocumentVersion[] | null;
   versionError: string;
   busy: boolean;
+  onPreview: (trigger: HTMLElement) => void;
   onVersions: () => void;
   onRetry: () => void;
   onDelete: () => void;
@@ -372,6 +471,9 @@ function DocumentRow({
             <FileText size={17} aria-hidden="true" />
             <div>
               <strong>{document.original_filename}</strong>
+              <span>
+                {document.media_type} · {formatBytes(document.byte_size)}
+              </span>
               <span className="mono-text">{document.id.slice(0, 8)}</span>
             </div>
           </div>
@@ -390,6 +492,19 @@ function DocumentRow({
         <td>{formatDate(document.updated_at)}</td>
         <td>
           <div className="row-actions">
+            <Button
+              variant="quiet"
+              className="icon-button"
+              aria-label={
+                document.media_type === "application/pdf"
+                  ? `Preview ${document.original_filename}`
+                  : `Download ${document.original_filename}`
+              }
+              onClick={(event) => onPreview(event.currentTarget)}
+              busy={busy}
+            >
+              <Eye size={16} aria-hidden="true" />
+            </Button>
             <Button
               variant="quiet"
               className="icon-button"

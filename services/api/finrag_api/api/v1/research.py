@@ -12,6 +12,7 @@ from finrag_core.agents.graph import (
     ResearchModelStreamError,
     ResearchModelTimeoutError,
     ResearchOrchestrator,
+    TokenCallback,
 )
 from finrag_core.agents.schemas import ResearchRunResult, ToolExecutionRecord
 from finrag_core.authentication.service import AuthenticatedPrincipal, AuthenticationService
@@ -217,6 +218,7 @@ async def run_research(
     query: str,
     conversation_id: UUID | None = None,
     document_ids: list[UUID] | None = None,
+    on_token: TokenCallback | None = None,
 ) -> ResearchRunResult:
     try:
         return await orchestrator.run(
@@ -226,6 +228,7 @@ async def run_research(
             query=query,
             conversation_id=conversation_id,
             document_ids=document_ids,
+            on_token=on_token,
         )
     except (
         ResearchModelTimeoutError,

@@ -96,6 +96,146 @@ export interface DocumentDeletion {
   retention_until: string;
 }
 
+export interface EvidenceCitation {
+  document_id: string;
+  document_version_id: string;
+  document_title: string;
+  document_version: number;
+  chunk_id: string;
+  page_number: number;
+  source_table_id: string | null;
+  source_type: string;
+  filename: string;
+  section: string | null;
+  content_hash: string;
+}
+
+export interface ResearchRequest {
+  workspace_id: string;
+  query: string;
+  conversation_id?: string | null;
+  document_ids?: string[];
+}
+
+export interface ResearchToolResult {
+  status: "succeeded" | "insufficient_evidence";
+  summary: string;
+  data: Record<string, unknown>;
+  citations: EvidenceCitation[];
+  verified_citations: EvidenceCitation[];
+  insufficient_evidence: boolean;
+}
+
+export interface ResearchToolExecution {
+  tool_call_id: string;
+  tool_name: string;
+  status: "succeeded" | "insufficient_evidence" | "failed" | "rejected";
+  arguments: Record<string, unknown>;
+  result: ResearchToolResult | null;
+  error_code: string | null;
+  duration_ms: number;
+}
+
+export interface ResearchRunResult {
+  conversation_id: string;
+  status: "completed" | "insufficient_evidence" | "interrupted";
+  answer: string | null;
+  tool_history: ResearchToolExecution[];
+  verified_citations: EvidenceCitation[];
+  iterations: number;
+  model_provider: string;
+  model_name: string | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  workspace_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationList {
+  items: ConversationSummary[];
+  limit: number;
+  offset: number;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  sequence_number: number;
+  created_at: string;
+}
+
+export interface StoredToolExecution {
+  id: string;
+  tool_name: string;
+  status: "pending" | "running" | "succeeded" | "failed";
+  arguments: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  duration_ms: number | null;
+  created_at: string;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  messages: ConversationMessage[];
+  tool_executions: StoredToolExecution[];
+}
+
+export interface ResearchRead {
+  research_id: string;
+  conversation_id: string;
+  workspace_id: string;
+  status: "completed" | "insufficient_evidence" | "in_progress";
+  answer: string | null;
+  verified_citations: EvidenceCitation[];
+}
+
+export interface ModelUsageBucket {
+  provider: string;
+  model: string;
+  currency: string | null;
+  request_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  unpriced_request_count: number;
+  cost_total: string | number | null;
+  average_latency_ms: string | number | null;
+  pricing_status: "known" | "free" | "unknown";
+}
+
+export interface WorkspaceUsageSummary {
+  workspace_id: string;
+  since: string;
+  request_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  unpriced_request_count: number;
+  cost_total: string | number | null;
+  currency: string | null;
+  pricing_status: "known" | "free" | "unknown" | "partial" | "mixed_currency" | "no_usage";
+  by_model: ModelUsageBucket[];
+  by_session: {
+    conversation_session_id: string;
+    currency: string | null;
+    request_count: number;
+    input_tokens: number;
+    output_tokens: number;
+    unpriced_request_count: number;
+    cost_total: string | number | null;
+    pricing_status: "known" | "free" | "unknown";
+  }[];
+}
+
+export interface ChatStreamHandlers {
+  onToken: (token: string) => void;
+  onComplete: (result: ResearchRunResult) => void;
+  signal?: AbortSignal;
+}
+
 export interface ProviderHealth {
   provider: string;
   configured: boolean;
@@ -244,6 +384,161 @@ async function request<T>(
   } catch {
     throw new APIError("The API returned an unreadable response.", response.status);
   }
+}
+
+async function requestBlob(path: string, retrySession = true): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { credentials: "include" });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new APIError("The FINRAG API could not be reached. Check the API connection.", 0);
+    }
+    throw error;
+  }
+  if (response.status === 401 && retrySession && (await refreshSession())) {
+    return requestBlob(path, false);
+  }
+  if (!response.ok) {
+    const details = await responseDetails(response);
+    throw new APIError(
+      errorMessage(details, `Request failed (${response.status}).`),
+      response.status,
+      details,
+    );
+  }
+  return response.blob();
+}
+
+function isResearchRunResult(value: unknown): value is ResearchRunResult {
+  if (!value || typeof value !== "object") return false;
+  const result = value as Partial<ResearchRunResult>;
+  return (
+    typeof result.conversation_id === "string" &&
+    (result.status === "completed" ||
+      result.status === "insufficient_evidence" ||
+      result.status === "interrupted") &&
+    Array.isArray(result.tool_history) &&
+    Array.isArray(result.verified_citations)
+  );
+}
+
+async function streamChat(
+  body: ResearchRequest,
+  handlers: ChatStreamHandlers,
+  retrySession = true,
+): Promise<void> {
+  let token = csrfCookie();
+  if (!token) token = (await request<{ csrf_token: string }>("/api/v1/auth/csrf")).csrf_token;
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/v1/chat/stream`, {
+      method: "POST",
+      credentials: "include",
+      signal: handlers.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": token,
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new APIError("The FINRAG API could not be reached. Check the API connection.", 0);
+    }
+    throw error;
+  }
+  if (response.status === 401 && retrySession && (await refreshSession())) {
+    return streamChat(body, handlers, false);
+  }
+  if (!response.ok) {
+    const details = await responseDetails(response);
+    throw new APIError(
+      errorMessage(details, `Research failed (${response.status}).`),
+      response.status,
+      details,
+    );
+  }
+  if (!response.body)
+    throw new APIError("The API did not open a research stream.", response.status);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let eventName = "message";
+  let dataLines: string[] = [];
+  let completed = false;
+
+  function dispatchEvent(): void {
+    if (dataLines.length === 0) {
+      eventName = "message";
+      return;
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(dataLines.join("\n"));
+    } catch {
+      throw new APIError("The API sent an invalid research event.", response.status);
+    }
+    if (eventName === "token") {
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        !("token" in payload) ||
+        typeof payload.token !== "string"
+      ) {
+        throw new APIError("The API sent an invalid research token.", response.status);
+      }
+      handlers.onToken(payload.token);
+    } else if (eventName === "complete") {
+      if (!isResearchRunResult(payload)) {
+        throw new APIError("The API sent an invalid research result.", response.status);
+      }
+      completed = true;
+      handlers.onComplete(payload);
+    } else if (eventName === "error") {
+      const error =
+        payload && typeof payload === "object" && "detail" in payload
+          ? String(payload.detail)
+          : "Research could not be completed.";
+      throw new APIError(error, 500, payload);
+    }
+    eventName = "message";
+    dataLines = [];
+  }
+
+  function consumeLine(line: string): void {
+    if (line === "") {
+      dispatchEvent();
+    } else if (line.startsWith(":")) {
+      return;
+    } else if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        consumeLine(buffer.slice(0, newline).replace(/\r$/, ""));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+      if (done) break;
+    }
+    if (buffer) consumeLine(buffer.replace(/\r$/, ""));
+    dispatchEvent();
+  } finally {
+    reader.releaseLock();
+  }
+  if (!completed)
+    throw new APIError("The research stream ended before completion.", response.status);
 }
 
 async function mutation<T>(
@@ -403,6 +698,10 @@ export const api = {
       request<DocumentVersionList>(
         `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(documentId)}/versions`,
       ),
+    download: (workspaceId: string, documentId: string) =>
+      requestBlob(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(documentId)}/download`,
+      ),
     remove: (workspaceId: string, documentId: string) =>
       mutation<DocumentDeletion>(
         `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(documentId)}`,
@@ -417,8 +716,43 @@ export const api = {
   providers: {
     nvidiaHealth: () => request<ProviderHealth>("/api/v1/providers/nvidia/health"),
   },
+  usage: {
+    workspace: (workspaceId: string, days = 30) =>
+      request<WorkspaceUsageSummary>(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/usage?days=${days}`,
+      ),
+  },
   mcp: {
     health: () => request<MCPHealth>("/mcp/health"),
+  },
+  research: {
+    run: (body: ResearchRequest) => mutation<ResearchRunResult>("/api/v1/research", "POST", body),
+    stream: streamChat,
+    conversations: (workspaceId: string, limit = 100, offset = 0) => {
+      const params = new URLSearchParams({
+        workspace_id: workspaceId,
+        limit: String(limit),
+        offset: String(offset),
+      });
+      return request<ConversationList>(`/api/v1/conversations?${params}`);
+    },
+    conversation: (workspaceId: string, conversationId: string) => {
+      const params = new URLSearchParams({ workspace_id: workspaceId });
+      return request<ConversationDetail>(
+        `/api/v1/conversations/${encodeURIComponent(conversationId)}?${params}`,
+      );
+    },
+    deleteConversation: (workspaceId: string, conversationId: string) => {
+      const params = new URLSearchParams({ workspace_id: workspaceId });
+      return mutation<void>(
+        `/api/v1/conversations/${encodeURIComponent(conversationId)}?${params}`,
+        "DELETE",
+      );
+    },
+    result: (workspaceId: string, researchId: string) => {
+      const params = new URLSearchParams({ workspace_id: workspaceId });
+      return request<ResearchRead>(`/api/v1/research/${encodeURIComponent(researchId)}?${params}`);
+    },
   },
 };
 

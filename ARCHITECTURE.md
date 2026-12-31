@@ -7,7 +7,7 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 ## 2. Runtime components
 
 1. **Web dashboard (`apps/web`)** — document management, research chat, citations, reports and integration settings.
-2. **API (`services/api`)** — health/readiness, authentication, tenant/workspace boundaries, document, provider-health and usage APIs. It does not currently expose chat/research/report endpoints.
+2. **API (`services/api`)** — health/readiness, authentication, tenant/workspace boundaries, document, provider-health, usage, research, conversation and chat-stream endpoints. Chat streaming uses authenticated Server-Sent Events and invokes the same shared research orchestrator as the non-streaming research route.
 3. **Model gateway (`packages/finrag_core/providers`)** — provider-neutral interface; the initial hosted adapter targets the NVIDIA OpenAI-compatible API. Model identifiers are configuration, not hard-coded assumptions.
 4. **Agent orchestration (`packages/finrag_core/agents`)** — bounded LangGraph workflows for planning, tool selection, evidence analysis and verification.
 5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations, citations, and bounded orchestration services.
@@ -17,13 +17,22 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 
 ## 3. Target research flow and current boundary
 
-The intended path is authenticated API request → authorized conversation context
-→ provider gateway and bounded tools → hybrid retrieval → deterministic
-financial calculations → evidence verification → persisted cited response.
-Shared-core components and the MCP adapter exist, but the API does not compose
-the research tool registry into a production chat endpoint. A complete
-document-to-answer request was not tested and must not be inferred from isolated
-unit or MCP protocol tests.
+The implemented local path is authenticated API request → workspace/document
+authorization → shared bounded research orchestration → provider gateway and
+typed tools → retrieval and deterministic financial calculations → evidence
+verification → persisted conversation and citations. `POST /api/v1/chat/stream`
+emits final-answer tokens and a typed completion/error event; disconnecting the
+client cancels the orchestration task. The web client consumes this stream,
+loads saved conversations, and opens source PDFs through authenticated document
+downloads. A complete real-document-to-answer workflow against live PostgreSQL,
+Qdrant, embeddings, and NVIDIA services remains NOT VERIFIED; local or mocked
+tests do not establish production readiness.
+
+The Reports screen presents persisted completed conversation results and
+exports a Markdown copy with verified citations. There is no separate persisted
+report-artifact API yet. Model settings expose provider health/configuration
+status only; authorized model mutation and MCP credential administration
+require backend APIs that are not currently implemented.
 
 ## 4. MCP boundary
 

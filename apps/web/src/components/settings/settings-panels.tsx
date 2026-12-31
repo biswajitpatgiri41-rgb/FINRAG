@@ -290,6 +290,7 @@ export function WorkspaceSettingsPanel() {
 }
 
 export function AccountSettingsPanel() {
+  const { user } = useWorkspace();
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -329,63 +330,86 @@ export function AccountSettingsPanel() {
   }
 
   return (
-    <section className="settings-section">
-      <div className="section-heading">
-        <div>
-          <h2>Signed-in sessions</h2>
-          <p>Review and revoke sessions using the account API.</p>
+    <div className="settings-stack">
+      <section className="settings-section">
+        <div className="section-heading">
+          <div>
+            <h2>Profile</h2>
+            <p>Identity information from your authenticated FINRAG account.</p>
+          </div>
         </div>
-        <Button variant="quiet" onClick={() => void reload()} disabled={loading}>
-          Refresh
-        </Button>
-      </div>
-      {error ? (
-        <p className="inline-alert inline-alert--error" role="alert">
-          {error}
+        <dl className="details-grid">
+          <div>
+            <dt>Name</dt>
+            <dd>{user?.display_name ?? "Unavailable"}</dd>
+          </div>
+          <div>
+            <dt>Email</dt>
+            <dd>{user?.email ?? "Unavailable"}</dd>
+          </div>
+        </dl>
+        <p className="settings-callout">
+          Profile editing is not exposed by the current account API.
         </p>
-      ) : loading ? (
-        <p className="muted-row" role="status">
-          Loading sessions…
-        </p>
-      ) : sessions.length === 0 ? (
-        <p className="muted-row">No session records were returned.</p>
-      ) : (
-        <ul className="session-list">
-          {sessions.map((session) => (
-            <li key={session.id}>
-              <div>
-                <strong>{session.current ? "This session" : "Other session"}</strong>
-                <span>Created {formatDate(session.created_at)}</span>
-                <span>Access expires {formatDate(session.access_expires_at)}</span>
-              </div>
-              {session.current ? (
-                <StatusBadge value="current" />
-              ) : (
-                <Button
-                  variant="quiet"
-                  className="icon-button icon-button--danger"
-                  onClick={() => void revoke(session)}
-                  busy={busySession === session.id}
-                >
-                  Revoke
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {message ? (
-        <p className="form-message" role="status">
-          {message}
-        </p>
-      ) : null}
-      <div className="settings-callout">
-        <h3>Password reset</h3>
-        <p>Use the account recovery flow to request a reset email.</p>
-        <a className="text-link" href="/reset-password">
-          Open password reset
-        </a>
-      </div>
-    </section>
+      </section>
+      <section className="settings-section">
+        <div className="section-heading">
+          <div>
+            <h2>Signed-in sessions</h2>
+            <p>Review and revoke sessions using the account API.</p>
+          </div>
+          <Button variant="quiet" onClick={() => void reload()} disabled={loading}>
+            Refresh
+          </Button>
+        </div>
+        {error ? (
+          <p className="inline-alert inline-alert--error" role="alert">
+            {error}
+          </p>
+        ) : loading ? (
+          <p className="muted-row" role="status">
+            Loading sessions…
+          </p>
+        ) : sessions.length === 0 ? (
+          <p className="muted-row">No session records were returned.</p>
+        ) : (
+          <ul className="session-list">
+            {sessions.map((session) => (
+              <li key={session.id}>
+                <div>
+                  <strong>{session.current ? "This session" : "Other session"}</strong>
+                  <span>Created {formatDate(session.created_at)}</span>
+                  <span>Access expires {formatDate(session.access_expires_at)}</span>
+                </div>
+                {session.current ? (
+                  <StatusBadge value="current" />
+                ) : (
+                  <Button
+                    variant="quiet"
+                    className="icon-button icon-button--danger"
+                    onClick={() => void revoke(session)}
+                    busy={busySession === session.id}
+                  >
+                    Revoke
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {message ? (
+          <p className="form-message" role="status">
+            {message}
+          </p>
+        ) : null}
+        <div className="settings-callout">
+          <h3>Password reset</h3>
+          <p>Use the account recovery flow to request a reset email.</p>
+          <a className="text-link" href="/reset-password">
+            Open password reset
+          </a>
+        </div>
+      </section>
+    </div>
   );
 }

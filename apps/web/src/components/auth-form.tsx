@@ -3,11 +3,22 @@
 import { ArrowRight, FileText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { api, getErrorMessage } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { FieldFrame, TextField } from "@/components/ui/field";
+
+function safeReturnPath(value: string | null): string {
+  if (!value) return "/dashboard";
+  try {
+    const destination = new URL(value, window.location.origin);
+    if (destination.origin !== window.location.origin) return "/dashboard";
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return "/dashboard";
+  }
+}
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
@@ -17,10 +28,13 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const submitting = useRef(false);
   const isRegister = mode === "register";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setError("");
     setNotice("");
     setBusy(true);
@@ -32,10 +46,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       }
       await api.auth.login(email, password);
       const next = new URLSearchParams(window.location.search).get("next");
-      router.replace(next?.startsWith("/") ? next : "/dashboard");
+      router.replace(safeReturnPath(next));
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -159,6 +174,7 @@ export function ResetPasswordForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const submitting = useRef(false);
 
   useEffect(() => {
     const resetToken = new URLSearchParams(window.location.hash.slice(1)).get("token");
@@ -167,6 +183,8 @@ export function ResetPasswordForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -182,6 +200,7 @@ export function ResetPasswordForm() {
     } catch (requestError) {
       setError(getErrorMessage(requestError));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -251,8 +270,16 @@ export function ResetPasswordForm() {
                 />
               </FieldFrame>
             )}
-            {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
-            {notice ? <div className="inline-alert inline-alert--success">{notice}</div> : null}
+            {error ? (
+              <div className="inline-alert inline-alert--error" role="alert">
+                {error}
+              </div>
+            ) : null}
+            {notice ? (
+              <div className="inline-alert inline-alert--success" role="status">
+                {notice}
+              </div>
+            ) : null}
             <Button type="submit" busy={busy} className="auth-submit">
               {token ? "Update password" : "Send reset link"}
             </Button>
