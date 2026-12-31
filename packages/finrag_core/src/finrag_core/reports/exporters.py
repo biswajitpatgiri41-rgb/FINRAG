@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Final
@@ -77,164 +76,122 @@ def _financial_table(report: FinancialResearchReport) -> list[list[str]]:
 
 
 def _render_pdf(report: FinancialResearchReport) -> bytes:
-    from reportlab.lib import colors  # type: ignore[import-untyped]
-    from reportlab.lib.enums import TA_LEFT  # type: ignore[import-untyped]
-    from reportlab.lib.pagesizes import A4, landscape  # type: ignore[import-untyped]
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # type: ignore[import-untyped]
-    from reportlab.lib.units import mm  # type: ignore[import-untyped]
-    from reportlab.platypus import (  # type: ignore[import-untyped]
-        Paragraph,
-        SimpleDocTemplate,
-        Spacer,
-        Table,
-        TableStyle,
-    )  # type: ignore[import-untyped]
-
-    buffer = BytesIO()
-    document = SimpleDocTemplate(
-        buffer,
-        pagesize=landscape(A4),
-        rightMargin=14 * mm,
-        leftMargin=14 * mm,
-        topMargin=18 * mm,
-        bottomMargin=18 * mm,
-        title=report.title,
-        author="FINRAG",
-    )
-    styles = getSampleStyleSheet()
-    body = ParagraphStyle(
-        "FINRAGBody",
-        parent=styles["BodyText"],
-        fontName="Helvetica",
-        fontSize=8.5,
-        leading=12,
-        alignment=TA_LEFT,
-        spaceAfter=5,
-    )
-    heading = styles["Heading2"]
-
-    def paragraph(value: str, style: ParagraphStyle = body) -> Paragraph:
-        escaped = html.escape(value, quote=False).replace("\n", "<br/>")
-        return Paragraph(escaped, style)
-
-    story = [
-        paragraph(report.title, styles["Title"]),
-        paragraph(f"Report type: {report.report_type.value}"),
-        paragraph(f"Generated: {report.generated_at.isoformat()}"),
-        paragraph(
-            "Companies: " + (", ".join(report.company_names) or "Not established by evidence")
-        ),
-        paragraph(
-            "Reporting periods: "
-            + (", ".join(report.reporting_periods) or "Not established by evidence")
-        ),
+    lines = [
+        report.title,
+        f"Report type: {report.report_type.value}",
+        f"Generated: {report.generated_at.isoformat()}",
+        "Companies: " + (", ".join(report.company_names) or "Not established by evidence"),
+        "Reporting periods: "
+        + (", ".join(report.reporting_periods) or "Not established by evidence"),
     ]
     if report.scope_note:
-        story.append(
-            paragraph(f"Requested focus (not independently verified): {report.scope_note}")
-        )
+        lines.append(f"Requested focus: {report.scope_note}")
     for title, content in _report_sections(report):
-        story.extend([Spacer(1, 5), paragraph(title, heading), paragraph(content)])
-
-    story.extend([Spacer(1, 5), paragraph("Financial highlights", heading)])
-    financial_rows = _financial_table(report)
-    financial_table = Table(
-        [[paragraph(cell) for cell in row] for row in financial_rows],
-        repeatRows=1,
-        hAlign="LEFT",
-        colWidths=[
-            25 * mm,
-            32 * mm,
-            20 * mm,
-            20 * mm,
-            25 * mm,
-            20 * mm,
-            14 * mm,
-            30 * mm,
-            30 * mm,
-            20 * mm,
-        ],
-    )
-    financial_table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183844")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#c8d3d5")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("FONTSIZE", (0, 0), (-1, -1), 7),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f2f6f6")]),
-            ]
-        )
-    )
-    story.append(financial_table)
-
+        lines.extend(["", title, content])
+    lines.extend(["", "Financial highlights"])
+    for row in _financial_table(report):
+        lines.append(" | ".join(row))
     calculated = [fact for fact in report.financial_highlights if fact.formula]
     if calculated:
-        story.extend([Spacer(1, 8), paragraph("Calculation audit", heading)])
-        audit_rows = [["Metric", "Result", "Formula", "Inputs", "Sources"]]
+        lines.extend(["", "Calculation audit"])
         for fact in calculated:
-            inputs = "; ".join(
-                f"{item.metric}={item.reported_value or item.normalized_value or 'missing'} "
-                f"{item.reported_unit or item.normalized_unit} ({item.period})"
-                for item in fact.inputs
-            )
-            audit_rows.append(
-                [
-                    fact.metric,
-                    fact.normalized_value or "Not calculated",
-                    fact.formula or "",
-                    inputs,
-                    ", ".join(map(str, fact.citation_references)),
-                ]
-            )
-        audit_table = Table(
-            [[paragraph(cell) for cell in row] for row in audit_rows],
-            repeatRows=1,
-            colWidths=[35 * mm, 25 * mm, 60 * mm, 95 * mm, 45 * mm],
-        )
-        audit_table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#183844")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#c8d3d5")),
-                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 7),
-                ]
-            )
-        )
-        story.append(audit_table)
-
-    story.extend([Spacer(1, 8), paragraph("Limitations", heading)])
-    story.extend(paragraph(f"- {item}") for item in report.limitations)
-    story.extend([Spacer(1, 5), paragraph("Evidence and source citations", heading)])
+            lines.append(f"{fact.metric}: {fact.normalized_value or 'Not calculated'}")
+            lines.append(f"Formula: {fact.formula}")
+            for item in fact.inputs:
+                lines.append(
+                    f"Input: {item.metric}={item.reported_value or item.normalized_value or 'missing'} "
+                    f"{item.reported_unit or item.normalized_unit} ({item.period})"
+                )
+            lines.append("Sources: " + ", ".join(map(str, fact.citation_references)))
+    lines.extend(["", "Limitations"])
+    lines.extend(report.limitations)
+    lines.extend(["", "Evidence and source citations"])
     for source in report.citations:
         citation = source.citation
-        location = f"{citation.document_title}, p. {citation.page_number}"
-        if citation.section:
-            location += f", {citation.section}"
-        location += (
-            f", v{citation.document_version}, chunk {citation.chunk_id}, "
-            f"content hash {citation.content_hash}"
+        lines.append(
+            f"[{source.reference}] {citation.document_title}, page {citation.page_number}, "
+            f"v{citation.document_version}, chunk {citation.chunk_id}, hash {citation.content_hash}"
         )
-        story.append(paragraph(f"[{source.reference}] {location}"))
         if source.excerpt:
-            story.append(paragraph(f"Evidence excerpt: {source.excerpt}"))
+            lines.append(source.excerpt)
     if report.appendix:
-        story.extend([Spacer(1, 5), paragraph("Appendix and references", heading)])
-        story.extend(paragraph(item) for item in report.appendix)
+        lines.extend(["", "Appendix and references"])
+        lines.extend(report.appendix)
 
-    def draw_footer(canvas: object, _: object) -> None:
-        canvas.saveState()  # type: ignore[attr-defined]
-        canvas.setFont("Helvetica", 7)  # type: ignore[attr-defined]
-        canvas.setFillColor(colors.HexColor("#62757a"))  # type: ignore[attr-defined]
-        canvas.drawString(14 * mm, 9 * mm, f"FINRAG · {report.generated_at.isoformat()}")  # type: ignore[attr-defined]
-        canvas.drawRightString(landscape(A4)[0] - 14 * mm, 9 * mm, f"Page {canvas.getPageNumber()}")  # type: ignore[attr-defined]
-        canvas.restoreState()  # type: ignore[attr-defined]
+    def wrap(value: str, width: int = 92) -> list[str]:
+        result: list[str] = []
+        for paragraph in str(value).replace("\t", " ").splitlines() or [""]:
+            words = paragraph.split()
+            if not words:
+                result.append("")
+                continue
+            current = ""
+            for word in words:
+                candidate = word if not current else f"{current} {word}"
+                if len(candidate) <= width:
+                    current = candidate
+                else:
+                    result.append(current)
+                    current = word
+            if current:
+                result.append(current)
+        return result
 
-    document.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
-    return buffer.getvalue()
+    wrapped = [line for value in lines for line in wrap(value)]
+    pages: list[list[str]] = []
+    for start in range(0, len(wrapped), 48):
+        pages.append(wrapped[start : start + 48])
+    if not pages:
+        pages = [["FINRAG report"]]
+
+    objects: list[bytes] = []
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append(b"<< /Type /Pages /Kids [] /Count 0 >>")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    page_object_ids: list[int] = []
+    for page_index, page_lines in enumerate(pages):
+        content = ["BT", "/F1 10 Tf", "50 792 Td", "13 TL"]
+        for index, line in enumerate(page_lines):
+            if index:
+                content.append("T*")
+            escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            content.append(f"({escaped}) Tj")
+        content.append("ET")
+        content_bytes = ("\n".join(content)).encode("latin-1", "replace")
+        page_object_id = 4 + page_index * 2
+        content_object_id = page_object_id + 1
+        page_object_ids.append(page_object_id)
+        objects.extend(
+            [
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_object_id} 0 R >>".encode(),
+                f"<< /Length {len(content_bytes)} >>\nstream\n".encode()
+                + content_bytes
+                + b"\nendstream",
+            ]
+        )
+    objects[1] = (
+        f"<< /Type /Pages /Kids [{' '.join(f'{item} 0 R' for item in page_object_ids)}] "
+        f"/Count {len(page_object_ids)} >>"
+    ).encode()
+
+    pdf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for object_id, object_bytes in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{object_id} 0 obj\n".encode())
+        pdf.extend(object_bytes)
+        pdf.extend(b"\nendobj\n")
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode())
+    pdf.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n".encode()
+    )
+    return bytes(pdf)
 
 
 def _render_docx(report: FinancialResearchReport) -> bytes:

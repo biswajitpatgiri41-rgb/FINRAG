@@ -15060,20 +15060,14 @@
     },
     {
       "ref": "aiosignal-5@1.4.0",
-      "dependsOn": [
-        "frozenlist-55@1.8.0"
-      ]
+      "dependsOn": ["frozenlist-55@1.8.0"]
     },
     {
       "ref": "aiosqlite-6@0.22.1"
     },
     {
       "ref": "alembic-7@1.20.1",
-      "dependsOn": [
-        "mako-99@1.4.3",
-        "sqlalchemy-204@2.1.10",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["mako-99@1.4.3", "sqlalchemy-204@2.1.10", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "annotated-doc-8@0.0.7"
@@ -15083,25 +15077,18 @@
     },
     {
       "ref": "anyio-10@4.17.0",
-      "dependsOn": [
-        "idna-69@3.22",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["idna-69@3.22", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "appdirs-11@1.4.4"
     },
     {
       "ref": "argon2-cffi-12@25.1.0",
-      "dependsOn": [
-        "argon2-cffi-bindings-13@26.2.0"
-      ]
+      "dependsOn": ["argon2-cffi-bindings-13@26.2.0"]
     },
     {
       "ref": "argon2-cffi-bindings-13@26.2.0",
-      "dependsOn": [
-        "cffi-21@2.1.1"
-      ]
+      "dependsOn": ["cffi-21@2.1.1"]
     },
     {
       "ref": "ast-serialize-14@0.13.1"
@@ -15114,35 +15101,22 @@
     },
     {
       "ref": "beautifulsoup4-17@4.15.0",
-      "dependsOn": [
-        "soupsieve-203@4.1.6",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["soupsieve-203@4.1.6", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "boto3-18@1.45.11",
-      "dependsOn": [
-        "botocore-19@1.45.11",
-        "jmespath-74@1.1.0",
-        "s3transfer-191@0.19.5"
-      ]
+      "dependsOn": ["botocore-19@1.45.11", "jmespath-74@1.1.0", "s3transfer-191@0.19.5"]
     },
     {
       "ref": "botocore-19@1.45.11",
-      "dependsOn": [
-        "jmespath-74@1.1.0",
-        "python-dateutil-171@4.0.0",
-        "urllib3-230@2.8.1"
-      ]
+      "dependsOn": ["jmespath-74@1.1.0", "python-dateutil-171@4.0.0", "urllib3-230@2.8.1"]
     },
     {
       "ref": "certifi-20@2026.11.20"
     },
     {
       "ref": "cffi-21@2.1.1",
-      "dependsOn": [
-        "pycparser-157@3.12"
-      ]
+      "dependsOn": ["pycparser-157@3.12"]
     },
     {
       "ref": "charset-normalizer-22@3.5.3"
@@ -15158,21 +15132,15 @@
     },
     {
       "ref": "colorlog-26@6.12.0",
-      "dependsOn": [
-        "colorama-25@0.4.6"
-      ]
+      "dependsOn": ["colorama-25@0.4.6"]
     },
     {
       "ref": "cryptography-27@51.0.1",
-      "dependsOn": [
-        "cffi-21@2.1.1"
-      ]
+      "dependsOn": ["cffi-21@2.1.1"]
     },
     {
       "ref": "cuda-bindings-28@13.5.1",
-      "dependsOn": [
-        "cuda-pathfinder-29@1.10.2"
-      ]
+      "dependsOn": ["cuda-pathfinder-29@1.10.2"]
     },
     {
       "ref": "cuda-pathfinder-29@1.10.2"
@@ -15224,16 +15192,11 @@
     },
     {
       "ref": "doclang-37@0.11.0",
-      "dependsOn": [
-        "lxml-97@6.2.1",
-        "typer-225@0.27.3"
-      ]
+      "dependsOn": ["lxml-97@6.2.1", "typer-225@0.27.3"]
     },
     {
       "ref": "docling-38@2.159.2",
-      "dependsOn": [
-        "docling-slim-42@2.159.2"
-      ]
+      "dependsOn": ["docling-slim-42@2.159.2"]
     },
     {
       "ref": "docling-core-39@2.110.0",
@@ -15329,19 +15292,14 @@
     },
     {
       "ref": "email-validator-44@2.4.0",
-      "dependsOn": [
-        "dnspython-36@2.9.2",
-        "idna-69@3.22"
-      ]
+      "dependsOn": ["dnspython-36@2.9.2", "idna-69@3.22"]
     },
     {
       "ref": "et-xmlfile-45@2.0.0"
     },
     {
       "ref": "faker-46@40.83.0",
-      "dependsOn": [
-        "tzdata-229@2026.6"
-      ]
+      "dependsOn": ["tzdata-229@2026.6"]
     },
     {
       "ref": "fastapi-47@0.170.4",
@@ -15414,9 +15372,7 @@
     },
     {
       "ref": "finrag-worker-53@0.1.0",
-      "dependsOn": [
-        "finrag-core-51@0.1.0"
-      ]
+      "dependsOn": ["finrag-core-51@0.1.0"]
     },
     {
       "ref": "finrag-workspace-1@0.1.0",
@@ -15440,9 +15396,7 @@
     },
     {
       "ref": "googleapis-common-protos-57@1.76.0",
-      "dependsOn": [
-        "protobuf-153@7.37.1"
-      ]
+      "dependsOn": ["protobuf-153@7.37.1"]
     },
     {
       "ref": "greenlet-58@3.5.6"
@@ -15455,29 +15409,18 @@
     },
     {
       "ref": "httpcore-61@1.0.9",
-      "dependsOn": [
-        "certifi-20@2026.11.20",
-        "h11-59@0.16.0"
-      ]
+      "dependsOn": ["certifi-20@2026.11.20", "h11-59@0.16.0"]
     },
     {
       "ref": "httpcore2-62@2.18.4",
-      "dependsOn": [
-        "h11-59@0.16.0",
-        "truststore-224@0.10.5"
-      ]
+      "dependsOn": ["h11-59@0.16.0", "truststore-224@0.10.5"]
     },
     {
       "ref": "httptools-63@0.9.0"
     },
     {
       "ref": "httpx-64@0.29.0",
-      "dependsOn": [
-        "anyio-10@4.17.0",
-        "certifi-20@2026.11.20",
-        "httpcore-61@1.0.9",
-        "idna-69@3.22"
-      ]
+      "dependsOn": ["anyio-10@4.17.0", "certifi-20@2026.11.20", "httpcore-61@1.0.9", "idna-69@3.22"]
     },
     {
       "ref": "httpx-sse-65@0.4.3"
@@ -15539,9 +15482,7 @@
     },
     {
       "ref": "jinja2-72@3.1.6",
-      "dependsOn": [
-        "markupsafe-102@3.0.4"
-      ]
+      "dependsOn": ["markupsafe-102@3.0.4"]
     },
     {
       "ref": "jiter-73@0.18.0"
@@ -15551,15 +15492,11 @@
     },
     {
       "ref": "joblib-75@1.6.0",
-      "dependsOn": [
-        "cloudpickle-24@3.1.3"
-      ]
+      "dependsOn": ["cloudpickle-24@3.1.3"]
     },
     {
       "ref": "jsonpatch-76@1.49",
-      "dependsOn": [
-        "jsonpointer-77@3.13"
-      ]
+      "dependsOn": ["jsonpointer-77@3.13"]
     },
     {
       "ref": "jsonpointer-77@3.13"
@@ -15578,9 +15515,7 @@
     },
     {
       "ref": "jsonschema-specifications-80@2025.9.1",
-      "dependsOn": [
-        "referencing-182@0.37.0"
-      ]
+      "dependsOn": ["referencing-182@0.37.0"]
     },
     {
       "ref": "kernels-81@0.19.3",
@@ -15593,11 +15528,7 @@
     },
     {
       "ref": "langchain-82@1.7.1",
-      "dependsOn": [
-        "langchain-core-85@1.9.8",
-        "langgraph-90@1.3.6",
-        "pydantic-158@2.14.4"
-      ]
+      "dependsOn": ["langchain-core-85@1.9.8", "langgraph-90@1.3.6", "pydantic-158@2.14.4"]
     },
     {
       "ref": "langchain-classic-83@1.1.0",
@@ -15655,15 +15586,11 @@
     },
     {
       "ref": "langchain-protocol-87@0.0.22",
-      "dependsOn": [
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["typing-extensions-227@4.16.0"]
     },
     {
       "ref": "langchain-text-splitters-88@1.2.0",
-      "dependsOn": [
-        "langchain-core-85@1.9.8"
-      ]
+      "dependsOn": ["langchain-core-85@1.9.8"]
     },
     {
       "ref": "langcodes-89@3.5.2"
@@ -15681,17 +15608,11 @@
     },
     {
       "ref": "langgraph-checkpoint-91@4.4.2",
-      "dependsOn": [
-        "langchain-core-85@1.9.8",
-        "ormsgpack-145@1.13.1"
-      ]
+      "dependsOn": ["langchain-core-85@1.9.8", "ormsgpack-145@1.13.1"]
     },
     {
       "ref": "langgraph-prebuilt-92@1.2.0",
-      "dependsOn": [
-        "langchain-core-85@1.9.8",
-        "langgraph-checkpoint-91@4.4.2"
-      ]
+      "dependsOn": ["langchain-core-85@1.9.8", "langgraph-checkpoint-91@4.4.2"]
     },
     {
       "ref": "langgraph-sdk-93@0.4.17",
@@ -15727,9 +15648,7 @@
     },
     {
       "ref": "librt-96@0.17.0",
-      "dependsOn": [
-        "mypy-extensions-111@1.2.0"
-      ]
+      "dependsOn": ["mypy-extensions-111@1.2.0"]
     },
     {
       "ref": "lxml-97@6.2.1"
@@ -15739,15 +15658,11 @@
     },
     {
       "ref": "mako-99@1.4.3",
-      "dependsOn": [
-        "markupsafe-102@3.0.4"
-      ]
+      "dependsOn": ["markupsafe-102@3.0.4"]
     },
     {
       "ref": "markdown-it-py-100@4.4.0",
-      "dependsOn": [
-        "mdurl-104@0.1.2"
-      ]
+      "dependsOn": ["mdurl-104@0.1.2"]
     },
     {
       "ref": "marko-101@2.2.6"
@@ -15797,9 +15712,7 @@
     },
     {
       "ref": "multiprocess-109@0.70.19",
-      "dependsOn": [
-        "dill-33@0.4.1"
-      ]
+      "dependsOn": ["dill-33@0.4.1"]
     },
     {
       "ref": "mypy-110@2.5.0",
@@ -15828,9 +15741,7 @@
     },
     {
       "ref": "nvidia-cublas-116@13.4.3.11",
-      "dependsOn": [
-        "nvidia-cuda-nvrtc-119@13.2.86"
-      ]
+      "dependsOn": ["nvidia-cuda-nvrtc-119@13.2.86"]
     },
     {
       "ref": "nvidia-cuda-cccl-117@13.3.5.0.6"
@@ -15846,15 +15757,11 @@
     },
     {
       "ref": "nvidia-cudnn-cu13-121@9.28.1.4",
-      "dependsOn": [
-        "nvidia-cublas-116@13.4.3.11"
-      ]
+      "dependsOn": ["nvidia-cublas-116@13.4.3.11"]
     },
     {
       "ref": "nvidia-cufft-122@12.2.0.57",
-      "dependsOn": [
-        "nvidia-nvjitlink-128@13.5.79"
-      ]
+      "dependsOn": ["nvidia-nvjitlink-128@13.5.79"]
     },
     {
       "ref": "nvidia-cufile-123@1.17.1.22"
@@ -15869,9 +15776,7 @@
     },
     {
       "ref": "nvidia-cusparse-125@12.7.10.12",
-      "dependsOn": [
-        "nvidia-nvjitlink-128@13.5.79"
-      ]
+      "dependsOn": ["nvidia-nvjitlink-128@13.5.79"]
     },
     {
       "ref": "nvidia-cusparselt-cu13-126@0.8.1.post1"
@@ -15884,9 +15789,7 @@
     },
     {
       "ref": "nvidia-nvshmem-cu13-129@3.8.0",
-      "dependsOn": [
-        "nvidia-cuda-cccl-117@13.3.5.0.6"
-      ]
+      "dependsOn": ["nvidia-cuda-cccl-117@13.3.5.0.6"]
     },
     {
       "ref": "nvidia-nvtx-130@13.2.86"
@@ -15896,9 +15799,7 @@
     },
     {
       "ref": "omegaconf-132@2.4.0",
-      "dependsOn": [
-        "pyyaml-178@6.0.5"
-      ]
+      "dependsOn": ["pyyaml-178@6.0.5"]
     },
     {
       "ref": "onnxruntime-133@1.32.0",
@@ -15922,40 +15823,27 @@
     },
     {
       "ref": "opencv-python-headless-135@5.1.0.95",
-      "dependsOn": [
-        "numpy-115@2.6.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0"]
     },
     {
       "ref": "openpyxl-136@3.1.5",
-      "dependsOn": [
-        "et-xmlfile-45@2.0.0"
-      ]
+      "dependsOn": ["et-xmlfile-45@2.0.0"]
     },
     {
       "ref": "opentelemetry-api-137@1.46.2",
-      "dependsOn": [
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["typing-extensions-227@4.16.0"]
     },
     {
       "ref": "opentelemetry-exporter-http-transport-138@0.67b2",
-      "dependsOn": [
-        "opentelemetry-api-137@1.46.2",
-        "requests-185@2.34.2"
-      ]
+      "dependsOn": ["opentelemetry-api-137@1.46.2", "requests-185@2.34.2"]
     },
     {
       "ref": "opentelemetry-exporter-otlp-common-139@0.67b2",
-      "dependsOn": [
-        "opentelemetry-sdk-143@1.46.2"
-      ]
+      "dependsOn": ["opentelemetry-sdk-143@1.46.2"]
     },
     {
       "ref": "opentelemetry-exporter-otlp-proto-common-140@1.46.2",
-      "dependsOn": [
-        "opentelemetry-proto-142@1.46.2"
-      ]
+      "dependsOn": ["opentelemetry-proto-142@1.46.2"]
     },
     {
       "ref": "opentelemetry-exporter-otlp-proto-http-141@1.46.2",
@@ -15973,9 +15861,7 @@
     },
     {
       "ref": "opentelemetry-proto-142@1.46.2",
-      "dependsOn": [
-        "protobuf-153@7.37.1"
-      ]
+      "dependsOn": ["protobuf-153@7.37.1"]
     },
     {
       "ref": "opentelemetry-sdk-143@1.46.2",
@@ -15987,10 +15873,7 @@
     },
     {
       "ref": "opentelemetry-semantic-conventions-144@0.67b2",
-      "dependsOn": [
-        "opentelemetry-api-137@1.46.2",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["opentelemetry-api-137@1.46.2", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "ormsgpack-145@1.13.1"
@@ -16000,11 +15883,7 @@
     },
     {
       "ref": "pandas-147@3.1.2",
-      "dependsOn": [
-        "numpy-115@2.6.0",
-        "python-dateutil-171@4.0.0",
-        "tzdata-229@2026.6"
-      ]
+      "dependsOn": ["numpy-115@2.6.0", "python-dateutil-171@4.0.0", "tzdata-229@2026.6"]
     },
     {
       "ref": "pathspec-148@1.1.1"
@@ -16017,10 +15896,7 @@
     },
     {
       "ref": "polyfactory-151@3.5.1",
-      "dependsOn": [
-        "faker-46@40.83.0",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["faker-46@40.83.0", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "propcache-152@0.5.4"
@@ -16051,9 +15927,7 @@
     },
     {
       "ref": "pydantic-core-159@2.50.5",
-      "dependsOn": [
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["typing-extensions-227@4.16.0"]
     },
     {
       "ref": "pydantic-settings-160@2.16.4",
@@ -16069,9 +15943,7 @@
     },
     {
       "ref": "pyjwt-162@2.15.1",
-      "dependsOn": [
-        "cryptography-27@51.0.1"
-      ]
+      "dependsOn": ["cryptography-27@51.0.1"]
     },
     {
       "ref": "pylatexenc-163@2.12"
@@ -16091,17 +15963,11 @@
     },
     {
       "ref": "pymupdf-layout-165@2.3",
-      "dependsOn": [
-        "pymupdf-164@2.3",
-        "pymupdf4llm-166@2.3"
-      ]
+      "dependsOn": ["pymupdf-164@2.3", "pymupdf4llm-166@2.3"]
     },
     {
       "ref": "pymupdf4llm-166@2.3",
-      "dependsOn": [
-        "pymupdf-164@2.3",
-        "pymupdf-layout-165@2.3"
-      ]
+      "dependsOn": ["pymupdf-164@2.3", "pymupdf-layout-165@2.3"]
     },
     {
       "ref": "pypdf-167@7.4.2"
@@ -16121,22 +15987,15 @@
     },
     {
       "ref": "pytest-asyncio-170@1.5.0",
-      "dependsOn": [
-        "pytest-169@9.2.0"
-      ]
+      "dependsOn": ["pytest-169@9.2.0"]
     },
     {
       "ref": "python-dateutil-171@4.0.0",
-      "dependsOn": [
-        "tzdata-229@2026.6"
-      ]
+      "dependsOn": ["tzdata-229@2026.6"]
     },
     {
       "ref": "python-docx-172@1.2.0",
-      "dependsOn": [
-        "lxml-97@6.2.1",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["lxml-97@6.2.1", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "python-dotenv-173@1.2.5"
@@ -16146,11 +16005,7 @@
     },
     {
       "ref": "python-oxmsg-175@0.0.2",
-      "dependsOn": [
-        "click-23@8.5.1",
-        "olefile-131@0.47",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["click-23@8.5.1", "olefile-131@0.47", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "python-pptx-176@1.0.2",
@@ -16195,9 +16050,7 @@
     },
     {
       "ref": "rank-bm25-180@0.2.2",
-      "dependsOn": [
-        "numpy-115@2.6.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0"]
     },
     {
       "ref": "rapidocr-181@3.10.1",
@@ -16217,20 +16070,14 @@
     },
     {
       "ref": "referencing-182@0.37.0",
-      "dependsOn": [
-        "attrs-16@26.1.0",
-        "rpds-py-188@2026.12.2"
-      ]
+      "dependsOn": ["attrs-16@26.1.0", "rpds-py-188@2026.12.2"]
     },
     {
       "ref": "regex-183@2026.12.32"
     },
     {
       "ref": "reportlab-184@5.2.0",
-      "dependsOn": [
-        "charset-normalizer-22@3.5.3",
-        "pillow-149@13.0.0"
-      ]
+      "dependsOn": ["charset-normalizer-22@3.5.3", "pillow-149@13.0.0"]
     },
     {
       "ref": "requests-185@2.34.2",
@@ -16243,16 +16090,11 @@
     },
     {
       "ref": "requests-toolbelt-186@1.0.0",
-      "dependsOn": [
-        "requests-185@2.34.2"
-      ]
+      "dependsOn": ["requests-185@2.34.2"]
     },
     {
       "ref": "rich-187@15.0.0",
-      "dependsOn": [
-        "markdown-it-py-100@4.4.0",
-        "pygments-161@2.21.1"
-      ]
+      "dependsOn": ["markdown-it-py-100@4.4.0", "pygments-161@2.21.1"]
     },
     {
       "ref": "rpds-py-188@2026.12.2"
@@ -16265,16 +16107,11 @@
     },
     {
       "ref": "s3transfer-191@0.19.5",
-      "dependsOn": [
-        "botocore-19@1.45.11"
-      ]
+      "dependsOn": ["botocore-19@1.45.11"]
     },
     {
       "ref": "safetensors-192@0.8.0",
-      "dependsOn": [
-        "numpy-115@2.6.0",
-        "torch-214@2.16.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0", "torch-214@2.16.0"]
     },
     {
       "ref": "scikit-learn-193@1.10.0",
@@ -16288,23 +16125,15 @@
     },
     {
       "ref": "scikit-network-194@0.33.5",
-      "dependsOn": [
-        "numpy-115@2.6.0",
-        "scipy-195@1.18.1"
-      ]
+      "dependsOn": ["numpy-115@2.6.0", "scipy-195@1.18.1"]
     },
     {
       "ref": "scipy-195@1.18.1",
-      "dependsOn": [
-        "numpy-115@2.6.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0"]
     },
     {
       "ref": "semchunk-196@3.2.5",
-      "dependsOn": [
-        "mpire-106@2.10.2",
-        "tqdm-216@4.70.2"
-      ]
+      "dependsOn": ["mpire-106@2.10.2", "tqdm-216@4.70.2"]
     },
     {
       "ref": "sentence-transformers-197@6.3.0",
@@ -16325,9 +16154,7 @@
     },
     {
       "ref": "shapely-199@2.2.0",
-      "dependsOn": [
-        "numpy-115@2.6.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0"]
     },
     {
       "ref": "shellingham-200@1.5.4"
@@ -16343,29 +16170,19 @@
     },
     {
       "ref": "sqlalchemy-204@2.1.10",
-      "dependsOn": [
-        "greenlet-58@3.5.6",
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["greenlet-58@3.5.6", "typing-extensions-227@4.16.0"]
     },
     {
       "ref": "sse-starlette-205@5.0.0",
-      "dependsOn": [
-        "anyio-10@4.17.0",
-        "starlette-206@1.11.2"
-      ]
+      "dependsOn": ["anyio-10@4.17.0", "starlette-206@1.11.2"]
     },
     {
       "ref": "starlette-206@1.11.2",
-      "dependsOn": [
-        "anyio-10@4.17.0"
-      ]
+      "dependsOn": ["anyio-10@4.17.0"]
     },
     {
       "ref": "sympy-207@1.14.0",
-      "dependsOn": [
-        "mpmath-107@1.3.0"
-      ]
+      "dependsOn": ["mpmath-107@1.3.0"]
     },
     {
       "ref": "tabulate-208@0.10.0"
@@ -16378,16 +16195,11 @@
     },
     {
       "ref": "tiktoken-211@0.14.0",
-      "dependsOn": [
-        "regex-183@2026.12.32",
-        "requests-185@2.34.2"
-      ]
+      "dependsOn": ["regex-183@2026.12.32", "requests-185@2.34.2"]
     },
     {
       "ref": "tokenizers-212@0.23.3",
-      "dependsOn": [
-        "huggingface-hub-68@2.8.0"
-      ]
+      "dependsOn": ["huggingface-hub-68@2.8.0"]
     },
     {
       "ref": "tomlkit-213@0.15.3"
@@ -16415,17 +16227,11 @@
     },
     {
       "ref": "torchvision-215@0.29.2",
-      "dependsOn": [
-        "numpy-115@2.6.0",
-        "pillow-149@13.0.0",
-        "torch-214@2.16.0"
-      ]
+      "dependsOn": ["numpy-115@2.6.0", "pillow-149@13.0.0", "torch-214@2.16.0"]
     },
     {
       "ref": "tqdm-216@4.70.2",
-      "dependsOn": [
-        "colorama-25@0.4.6"
-      ]
+      "dependsOn": ["colorama-25@0.4.6"]
     },
     {
       "ref": "transformers-217@5.27.1",
@@ -16480,9 +16286,7 @@
     },
     {
       "ref": "typing-inspection-228@0.4.5",
-      "dependsOn": [
-        "typing-extensions-227@4.16.0"
-      ]
+      "dependsOn": ["typing-extensions-227@4.16.0"]
     },
     {
       "ref": "tzdata-229@2026.6"
@@ -16511,9 +16315,7 @@
     },
     {
       "ref": "watchfiles-234@1.3.0",
-      "dependsOn": [
-        "anyio-10@4.17.0"
-      ]
+      "dependsOn": ["anyio-10@4.17.0"]
     },
     {
       "ref": "websockets-235@17.4"
@@ -16526,11 +16328,7 @@
     },
     {
       "ref": "yarl-238@1.25.1",
-      "dependsOn": [
-        "idna-69@3.22",
-        "multidict-108@7.3.0",
-        "propcache-152@0.5.4"
-      ]
+      "dependsOn": ["idna-69@3.22", "multidict-108@7.3.0", "propcache-152@0.5.4"]
     },
     {
       "ref": "zstandard-239@0.26.0"
