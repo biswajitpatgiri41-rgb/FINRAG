@@ -7,6 +7,7 @@
 - Sessions use opaque UUID cookies, server-side expiry/revocation, Secure/SameSite=None cookies, and D1-backed CSRF digest validation.
 - Tenant access is rechecked in workspace, document, chunk, report, and conversation operations.
 - The API is request-size limited to 1 MiB JSON bodies.
+- Final GitHub CI passed web and Python jobs, including dependency audit.
 - Browser document originals are device-local only; no R2 or public object URL is used.
 - Worker logs contain error classes/codes and route metadata, not passwords, credentials, document text, or AI prompts.
 

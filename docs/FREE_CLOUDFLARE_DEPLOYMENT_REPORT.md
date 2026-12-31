@@ -30,6 +30,7 @@
 - Gemma-4 Workers AI inference returned an evidence-backed answer.
 - Citations were generated from persisted chunks and document metadata.
 - Worker build and deploy completed for the frontend on Cloudflare Linux Workers Builds.
+- Browser registration, login, provider-health display, and workspace creation passed on the live frontend.
 
 ## Known limitations
 

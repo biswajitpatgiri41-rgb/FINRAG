@@ -1540,3 +1540,13 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Build:** Linux Workers Builds first build/deployment succeeded and produced `https://finrag-web-free.samirpatgiri09.workers.dev`; a newer build for the latest commit was in progress at checkpoint time.
 - **Security/cost:** No high-confidence migration vulnerabilities found; Node and Python dependency audits pass after removing RAGAS/langchain-community and ReportLab/Pillow from the active graph. No paid/Container/R2/Queue resource was created.
 - **Known limitations:** Latest commit browser acceptance, real annual report/OCR, MCP clients, R2, queue, backup/restore, and large-load tests remain blocked or not deployed.
+
+## Cloudflare Free $0 migration — Final browser and CI evidence
+
+- **Status:** DEPLOYED - LIMITED FUNCTIONALITY
+- **Scope:** Record final live browser, CI, Workers Build, API, D1, Vectorize, and Workers AI evidence.
+- **Features completed:** Live browser registration, login, provider-health display, and workspace creation passed. Live API health/ready passed. Live D1 write, 384-dimensional vector upsert, Workers AI probe/research, citation, and GitHub CI verification passed.
+- **GitHub commits:** `80643c1` frontend/free implementation, `0f327cc` report/dependency isolation, `1866a57` optional Docling/Pillow isolation.
+- **Workers Builds:** Successful Linux build/deploy checks were recorded for `80643c1` and `0f327cc`; the deployed frontend at `https://finrag-web-free.samirpatgiri09.workers.dev` now redirects unauthenticated users to login and calls the live API.
+- **CI:** Final web and Python GitHub jobs passed for commit `1866a57`, including 216 Python tests, 2 skips, Ruff, Mypy, compile, frontend lint/type/build, Node audit, and Python dependency audit.
+- **Remaining limitations:** Real browser PDF/OCR extraction and report downloads, real annual-report upload, MCP OAuth/client interoperability, R2, Queue, backup/restore rehearsal, and large-load/reliability tests remain not verified.
