@@ -449,6 +449,78 @@ async def test_qdrant_upserts_idempotently_separates_models_and_deletes_by_works
 
 
 @pytest.mark.asyncio
+async def test_qdrant_splits_large_upserts_into_bounded_batches() -> None:
+    batch_sizes: list[int] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/points") and request.method == "PUT":
+            batch_sizes.append(len(json.loads(request.content)["points"]))
+            return httpx.Response(200, json={"result": {"status": "completed"}})
+        if request.url.path.startswith("/collections/"):
+            if request.method == "GET":
+                return httpx.Response(404)
+            return httpx.Response(200, json={"result": True})
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    index = QdrantVectorIndex(url="http://localhost:6333", client=client)
+    try:
+        await index.upsert(
+            EmbeddingSpace(provider="test", model="test-model", dimension=2),
+            [_point() for _ in range(129)],
+        )
+    finally:
+        await index.aclose()
+        await client.aclose()
+
+    assert batch_sizes == [128, 1]
+
+
+@pytest.mark.asyncio
+async def test_qdrant_health_check_retries_transient_outage() -> None:
+    request_count = 0
+
+    def handle(_: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        if request_count == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(200, text="healthz check passed")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    index = QdrantVectorIndex(
+        url="http://localhost:6333",
+        max_retries=1,
+        client=client,
+    )
+    try:
+        await index.check_connection()
+    finally:
+        await index.aclose()
+        await client.aclose()
+
+    assert request_count == 2
+
+
+@pytest.mark.asyncio
+async def test_qdrant_health_check_reports_persistent_outage() -> None:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(503, text="unavailable"))
+    )
+    index = QdrantVectorIndex(
+        url="http://localhost:6333",
+        max_retries=0,
+        client=client,
+    )
+    try:
+        with pytest.raises(VectorIndexError, match="health check failed"):
+            await index.check_connection()
+    finally:
+        await index.aclose()
+        await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_qdrant_rejects_existing_collection_dimension_mismatch() -> None:
     transport, state = _qdrant_transport()
     client = httpx.AsyncClient(transport=transport)

@@ -30,6 +30,7 @@ from finrag_core.documents.status import DocumentStatus, ProcessingJobStatus
 from finrag_core.documents.storage import (
     STORAGE_CHUNK_SIZE,
     DocumentStorage,
+    make_workspace_storage_key,
 )
 from finrag_core.documents.validation import validate_document_file
 from finrag_core.persistence.base import utc_now
@@ -58,6 +59,20 @@ DELETE_ROLES = {WorkspaceRole.OWNER, WorkspaceRole.ADMIN}
 class DocumentUploadResult:
     document: DocumentRead
     created: bool
+
+
+@dataclass(frozen=True)
+class DocumentDownload:
+    filename: str
+    media_type: str
+    byte_size: int
+    chunks: AsyncIterator[bytes]
+
+
+async def _prepend_chunk(first: bytes, chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    yield first
+    async for chunk in chunks:
+        yield chunk
 
 
 class DocumentService:
@@ -204,7 +219,7 @@ class DocumentService:
         document_id = uuid4()
         version_id = uuid4()
         job_id = uuid4()
-        storage_key = version_id.hex
+        storage_key = make_workspace_storage_key(workspace_id, version_id)
         stored_object_written = False
         database_committed = False
         try:
@@ -336,6 +351,34 @@ class DocumentService:
         if document is None:
             raise DocumentNotFoundError("Document not found")
         return self._document_read(document)
+
+    async def download(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        user_id: UUID,
+        document_id: UUID,
+    ) -> DocumentDownload:
+        await self._authorize(session, user_id=user_id, workspace_id=workspace_id)
+        document = await self.repository.get(session, workspace_id, user_id, document_id)
+        if document is None:
+            raise DocumentNotFoundError("Document not found")
+        versions = await self.repository.list_versions(session, workspace_id, document_id)
+        if not versions:
+            raise DocumentIntegrityError("Document has no stored version")
+        version = max(versions, key=lambda item: item.version_number)
+        chunks = self.storage.read_chunks(document.storage_key)
+        try:
+            first_chunk = await anext(chunks)
+        except StopAsyncIteration:
+            first_chunk = b""
+        return DocumentDownload(
+            filename=document.original_filename,
+            media_type=document.media_type,
+            byte_size=version.byte_size,
+            chunks=_prepend_chunk(first_chunk, chunks) if first_chunk else chunks,
+        )
 
     async def list_versions(
         self,
@@ -503,8 +546,12 @@ class DocumentService:
                 for job in jobs
             ):
                 continue
+            storage_keys = {document.storage_key}
             for version in document.versions:
-                await self.storage.delete(version.id.hex)
+                storage_keys.add(make_workspace_storage_key(document.workspace_id, version.id))
+                storage_keys.add(version.id.hex)
+            for storage_key in storage_keys:
+                await self.storage.delete(storage_key)
             await session.delete(document)
             removed += 1
         await session.commit()

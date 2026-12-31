@@ -4,6 +4,7 @@
 # ruff: noqa: B008
 
 from typing import NoReturn
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import (
@@ -41,6 +42,7 @@ from finrag_core.schemas.documents import (
     DocumentVersionListResponse,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import StreamingResponse
 
 from finrag_api.core.dependencies import (
     get_authentication_service,
@@ -204,6 +206,40 @@ async def list_document_versions(
         )
     except (DocumentAccessDeniedError, DocumentNotFoundError) as exc:
         _raise_document_http_error(exc)
+
+
+@router.get("/{document_id}/download")
+async def download_document(
+    workspace_id: UUID,
+    document_id: UUID,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+    documents: DocumentService = Depends(get_document_service),
+) -> StreamingResponse:
+    try:
+        download = await documents.download(
+            session,
+            workspace_id=workspace_id,
+            user_id=principal.user.id,
+            document_id=document_id,
+        )
+    except (
+        DocumentAccessDeniedError,
+        DocumentIntegrityError,
+        DocumentNotFoundError,
+        DocumentStorageError,
+    ) as exc:
+        _raise_document_http_error(exc)
+    return StreamingResponse(
+        download.chunks,
+        media_type=download.media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(download.filename)}",
+            "Content-Length": str(download.byte_size),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.delete("/{document_id}", response_model=DocumentDeletionResponse)

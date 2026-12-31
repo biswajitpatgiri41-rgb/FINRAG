@@ -154,16 +154,17 @@ Allowed task statuses: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`,
 - **Deployment implications:** A confirmed medium conditional security finding
   is open until validated.
 
-### 3.2 Add private durable document storage — `NOT_STARTED`
+### 3.2 Add private durable document storage — `BLOCKED`
 
-- **Task:** Implement a Cloudflare R2 adapter or a tested Worker-to-R2 storage
-  service behind the existing storage abstraction; retain private object
-  access and transactional metadata/checksum semantics.
+- **Task:** Complete live validation and deployment wiring for the implemented
+  Cloudflare R2 adapter behind the existing storage abstraction; retain private
+  object access and transactional metadata/checksum semantics.
 - **Relevant files:** `packages/finrag_core/src/finrag_core/documents/storage.py`,
   document service/repositories, API upload/download routes and new adapter.
 - **Dependencies:** R2 bucket, credentials/binding, access and retention policy.
-- **Expected output:** Durable private originals and derived artifacts with
-  tenant/version-scoped object keys.
+- **Expected output:** Adapter and local contract tests are implemented; live
+  R2 configuration and deployment evidence remain blocked on provisioned
+  bucket-scoped credentials and a staging topology.
 - **Acceptance criteria:** No public bucket; authorized retrieval only;
   idempotent upload/checksum; staging cleanup; delete/retention removes object,
   vector, DB and backup data per policy.
@@ -172,6 +173,12 @@ Allowed task statuses: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`,
 - **Deployment implications:** Upload limit must be checked across browser,
   Worker, Container and R2 request paths; large files should use an explicitly
   authorized multipart/resumable flow where necessary.
+- **Current implementation evidence:** `R2DocumentStorage` uses the S3 SDK,
+  verifies uploaded object size and SHA-256 metadata, and streams downloads.
+  New object keys include the workspace UUID; API downloads are authorized and
+  proxy-streamed without presigned URLs. Mocked contract tests pass, but R2
+  upload/download, permission denial, outage and retention tests against a
+  real bucket have not run.
 
 ### 3.3 Choose Qdrant versus Vectorize and preserve BM25 — `NOT_STARTED`
 

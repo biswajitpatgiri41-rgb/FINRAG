@@ -11,7 +11,8 @@ dependencies = [
   "pypdf>=5.1",
   "rank-bm25>=0.2.2",
   "numpy>=2.1",
-  "pymupdf>=1.25"
+  "pymupdf>=1.25",
+  "boto3>=1.35",
 ]
 
 [project.optional-dependencies]

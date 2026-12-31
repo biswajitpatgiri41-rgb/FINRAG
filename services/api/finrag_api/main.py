@@ -7,9 +7,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from finrag_core.authentication.service import AuthenticationService
+from finrag_core.documents.errors import DocumentStorageError
 from finrag_core.documents.jobs import DocumentJobLifecycle
 from finrag_core.documents.service import DocumentService
-from finrag_core.documents.storage import LocalDocumentStorage
+from finrag_core.documents.storage import create_document_storage
 from finrag_core.evaluation.cost_tracking import PricingCatalog
 from finrag_core.observability import configure_telemetry
 from finrag_core.persistence.database import Database, DatabaseUnavailableError
@@ -59,8 +60,16 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     document_service: DocumentService | None = None
     try:
         max_upload_bytes = settings.max_upload_mb * 1024 * 1024
+        document_storage = create_document_storage(
+            backend=settings.document_storage_backend,
+            local_root=settings.data_dir / "documents",
+            r2_account_id=settings.r2_account_id,
+            r2_bucket_name=settings.r2_bucket_name,
+            r2_access_key_id=settings.r2_access_key_id,
+            r2_secret_access_key=settings.r2_secret_access_key,
+        )
         document_service = DocumentService(
-            LocalDocumentStorage(settings.data_dir / "documents"),
+            document_storage,
             max_file_size_bytes=max_upload_bytes,
             workspace_quota_bytes=settings.workspace_storage_quota_mb * 1024 * 1024,
             retention_days=settings.document_retention_days,
@@ -73,7 +82,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 NvidiaChatProvider(NvidiaProviderConfig.from_settings(settings))
             )
         database_url = settings.database_url
-        database = Database(database_url.get_secret_value()) if database_url is not None else None
+        database = (
+            Database(
+                database_url.get_secret_value(),
+                pool_size=settings.database_pool_size,
+                max_overflow=settings.database_max_overflow,
+                pool_timeout_seconds=settings.database_pool_timeout_seconds,
+                pool_recycle_seconds=settings.database_pool_recycle_seconds,
+            )
+            if database_url is not None
+            else None
+        )
         authentication_service = (
             AuthenticationService(settings.auth_token_pepper.get_secret_value())
             if settings.auth_token_pepper is not None
@@ -95,21 +114,25 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             await provider_registry.aclose()
         finally:
             try:
-                if database is not None:
-                    await database.dispose()
+                if document_service is not None:
+                    await document_service.storage.aclose()
             finally:
-                application.state.database = None
-                application.state.authentication_service = None
-                application.state.provider_registry = None
-                application.state.document_service = None
-                application.state.model_pricing_catalog = None
-                application.state.mcp_runtime = None
-                mcp_runtime.database = None
-                mcp_runtime.authentication = None
-                mcp_runtime.document_service = None
-                application.state.document_job_lifecycle = None
-                if telemetry_runtime is not None:
-                    telemetry_runtime.shutdown()
+                try:
+                    if database is not None:
+                        await database.dispose()
+                finally:
+                    application.state.database = None
+                    application.state.authentication_service = None
+                    application.state.provider_registry = None
+                    application.state.document_service = None
+                    application.state.model_pricing_catalog = None
+                    application.state.mcp_runtime = None
+                    mcp_runtime.database = None
+                    mcp_runtime.authentication = None
+                    mcp_runtime.document_service = None
+                    application.state.document_job_lifecycle = None
+                    if telemetry_runtime is not None:
+                        telemetry_runtime.shutdown()
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
@@ -169,6 +192,19 @@ async def ready(request: Request) -> ReadinessResponse:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database is unavailable",
+        ) from None
+    document_service = getattr(request.app.state, "document_service", None)
+    if not isinstance(document_service, DocumentService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document storage is not configured",
+        )
+    try:
+        await document_service.storage.check_connection()
+    except DocumentStorageError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document storage is unavailable",
         ) from None
     return ReadinessResponse(status="ready", service="finrag-api")
 

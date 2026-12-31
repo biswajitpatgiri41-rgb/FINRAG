@@ -9,9 +9,21 @@ requests require the configured same-origin check and authenticated CSRF token.
 Supported extensions are PDF, CSV, XLSX, DOCX, TXT, and Markdown (`.md` and
 `.markdown`). The server validates file size, filename, content signatures or
 text structure, OOXML package members, archive expansion limits, and declared
-MIME type. Files are stored outside the web root using generated version UUIDs.
-The development filesystem backend creates a private directory and streams data
-to an exclusive temporary file before atomically publishing the object.
+MIME type. New object keys are generated from workspace and version UUIDs:
+`workspaces/{workspace-uuid}/documents/{version-uuid}`. Browser filenames never
+become storage paths. Legacy UUID-only keys remain readable for existing local
+objects.
+
+The development filesystem backend creates private workspace subdirectories
+outside the web root, writes to an exclusive temporary file, and atomically
+publishes each object. The R2 backend uses Cloudflare's S3-compatible endpoint
+and a server-side boto3 client. Uploads are staged in a temporary file while
+their SHA-256 and size are computed, then uploaded with the checksum in object
+metadata; downloads are streamed in bounded chunks. Ensure the API/worker
+temporary filesystem has adequate private capacity and is cleaned on process
+exit. API downloads remain authenticated and are streamed through FINRAG; no
+presigned URL is exposed, so workspace authorization is checked on every
+download.
 
 The PostgreSQL record, immutable version/checksum, queued processing job, and
 audit event are committed together after storage verifies the byte count and
@@ -24,8 +36,16 @@ is serialized with a workspace-row lock on PostgreSQL.
 ## Configuration
 
 - `FINRAG_DATA_DIR` — private application data directory (default `./data`).
+- `FINRAG_DOCUMENT_STORAGE_BACKEND` — `local` (default) or `r2`; API and worker
+  must use the same value and object store.
 - `FINRAG_DOCUMENT_STORAGE_ROOT` — worker override for the private document
   directory; by default it uses `${FINRAG_DATA_DIR}/documents`, matching the API.
+- `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, and
+  `R2_SECRET_ACCESS_KEY` — required only for the R2 backend. Create a
+  bucket-scoped R2 token with only the required object read/write/list
+  permissions. Keep the access key and secret in server-side environment
+  secrets; never expose or log them. The SDK endpoint is derived from the
+  account ID.
 - `FINRAG_MAX_UPLOAD_MB` — per-file limit (default `50`).
 - `FINRAG_WORKSPACE_STORAGE_QUOTA_MB` — per-workspace storage quota (default
   `2048`).
@@ -41,9 +61,14 @@ is serialized with a workspace-row lock on PostgreSQL.
   [`INDEXING_PIPELINE.md`](./INDEXING_PIPELINE.md).
 
 The API exposes workspace-scoped listing, details/status, version history,
-soft deletion, and retry endpoints under the same route prefix. Deleted objects
+download, soft deletion, and retry endpoints under the same route prefix.
+Download responses are `private, no-store`, forced as attachments, and include
+`X-Content-Type-Options: nosniff`. Deleted objects
 remain private and count toward quota until the core retention purge removes
 their stored versions and database records.
+The worker invokes this purge during its polling loop after vector-deletion
+jobs have had an opportunity to complete; the sweep runs at most once per
+minute rather than on every poll.
 
 ## Processing boundary
 
@@ -65,5 +90,6 @@ the worker with the optional indexing extra, sharing `DATABASE_URL`,
 `FINRAG_DATA_DIR`, and `QDRANT_URL` with the deployed services.
 
 Local SQLite tests exercise schema and service behavior only. Production
-PostgreSQL skip-locked concurrency, object-storage deployment, antivirus
-scanning, and live Docling/Tesseract execution remain unverified.
+PostgreSQL skip-locked concurrency, live R2 credentials/permissions and
+round-trip behavior, Cloudflare Hyperdrive, antivirus scanning, and live
+Docling/Tesseract execution remain unverified.

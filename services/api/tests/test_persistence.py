@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -11,7 +12,11 @@ from finrag_core.persistence.credentials import (
     hash_mcp_access_credential,
     verify_mcp_access_credential,
 )
-from finrag_core.persistence.database import Database, _database_connect_args
+from finrag_core.persistence.database import (
+    Database,
+    DatabaseUnavailableError,
+    _database_connect_args,
+)
 from finrag_core.persistence.models import (
     Base,
     Document,
@@ -35,7 +40,7 @@ from pydantic import SecretStr
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects.postgresql import dialect
 from sqlalchemy.engine.interfaces import DBAPIConnection
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.schema import CreateTable
 
@@ -124,6 +129,51 @@ async def test_database_initialization_and_relationships(database: Database) -> 
         assert loaded_workspace is not None
         assert loaded_workspace.memberships[0].user.email == "analyst@example.test"
         assert loaded_workspace.memberships[0].role.name == "analyst"
+
+
+@pytest.mark.asyncio
+async def test_database_configures_bounded_postgres_connection_pool() -> None:
+    database = Database(
+        "postgresql+asyncpg://user:pass@localhost/finrag",
+        pool_size=7,
+        max_overflow=3,
+        pool_timeout_seconds=12,
+        pool_recycle_seconds=900,
+    )
+    try:
+        pool_size = getattr(database.engine.pool, "size", None)
+        assert callable(pool_size)
+        assert pool_size() == 7
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.asyncio
+async def test_database_health_check_surfaces_connection_failure(tmp_path: Path) -> None:
+    database = Database(f"sqlite+aiosqlite:///{(tmp_path / 'unavailable.db').as_posix()}")
+
+    @event.listens_for(database.engine.sync_engine, "before_execute")
+    def fail_health_query(*_: object, **__: object) -> None:
+        raise OperationalError("SELECT 1", {}, OSError("database unavailable"))
+
+    try:
+        with pytest.raises(DatabaseUnavailableError, match="health check failed"):
+            await database.check_connection()
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.asyncio
+async def test_database_accepts_concurrent_independent_transactions(database: Database) -> None:
+    async def insert_user(index: int) -> None:
+        async with database.transaction() as session:
+            session.add(User(email=f"parallel-{index}@example.test", display_name="Parallel"))
+
+    await asyncio.gather(insert_user(1), insert_user(2))
+
+    async with database.session_factory() as session:
+        count = await session.scalar(select(func.count()).select_from(User))
+    assert count == 2
 
 
 @pytest.mark.asyncio

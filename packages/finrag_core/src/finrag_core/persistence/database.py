@@ -48,10 +48,31 @@ class DatabaseUnavailableError(RuntimeError):
 
 
 class Database:
-    def __init__(self, database_url: str) -> None:
-        self.engine: AsyncEngine = create_async_engine(
-            database_url, pool_pre_ping=True, connect_args=_database_connect_args(database_url)
-        )
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        pool_size: int = 5,
+        max_overflow: int = 10,
+        pool_timeout_seconds: float = 30,
+        pool_recycle_seconds: int = 1800,
+    ) -> None:
+        if pool_size < 1 or max_overflow < 0:
+            raise ValueError("Database pool size must be positive and overflow non-negative")
+        if not 0 < pool_timeout_seconds <= 120 or not 60 <= pool_recycle_seconds <= 86400:
+            raise ValueError("Database pool timeout or recycle value is outside supported bounds")
+        engine_options: dict[str, object] = {
+            "pool_pre_ping": True,
+            "connect_args": _database_connect_args(database_url),
+        }
+        if make_url(database_url).get_backend_name() == "postgresql":
+            engine_options.update(
+                pool_size=pool_size,
+                max_overflow=max_overflow,
+                pool_timeout=pool_timeout_seconds,
+                pool_recycle=pool_recycle_seconds,
+            )
+        self.engine: AsyncEngine = create_async_engine(database_url, **engine_options)
         self.session_factory = async_sessionmaker(
             self.engine, class_=AsyncSession, expire_on_commit=False
         )

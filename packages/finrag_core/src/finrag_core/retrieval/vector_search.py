@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -69,6 +70,8 @@ class VectorIndex(Protocol):
 
 
 class QdrantVectorIndex:
+    MAX_UPSERT_BATCH_POINTS = 128
+
     def __init__(
         self,
         *,
@@ -115,6 +118,12 @@ class QdrantVectorIndex:
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+    async def check_connection(self) -> None:
+        try:
+            await self._request("GET", "/healthz")
+        except VectorIndexError as exc:
+            raise VectorIndexError("Qdrant health check failed") from exc
 
     def collection_name(self, space: EmbeddingSpace) -> str:
         return f"{self.collection_prefix}_{space.key}"
@@ -200,24 +209,26 @@ class QdrantVectorIndex:
             if point.embedding_provider != space.provider:
                 raise VectorIndexError("Point provider does not match the selected embedding space")
         name = await self.ensure_collection(space)
-        await self._request(
-            "PUT",
-            f"/collections/{quote(name, safe='')}/points",
-            params={"wait": "true"},
-            json={
-                "points": [
-                    {
-                        "id": str(point.chunk_id),
-                        "vector": point.vector,
-                        "payload": point.model_dump(
-                            mode="json",
-                            exclude={"vector"},
-                        ),
-                    }
-                    for point in points
-                ]
-            },
-        )
+        for offset in range(0, len(points), self.MAX_UPSERT_BATCH_POINTS):
+            batch = points[offset : offset + self.MAX_UPSERT_BATCH_POINTS]
+            await self._request(
+                "PUT",
+                f"/collections/{quote(name, safe='')}/points",
+                params={"wait": "true"},
+                json={
+                    "points": [
+                        {
+                            "id": str(point.chunk_id),
+                            "vector": point.vector,
+                            "payload": point.model_dump(
+                                mode="json",
+                                exclude={"vector"},
+                            ),
+                        }
+                        for point in batch
+                    ]
+                },
+            )
 
     async def search(
         self,
@@ -381,26 +392,38 @@ class QdrantVectorIndex:
                     params=params,
                     json=json,
                 )
-            except httpx.TimeoutException as exc:
+            except httpx.RequestError as exc:
                 if attempt < self._max_retries:
-                    await asyncio.sleep(0.25 * (2**attempt))
+                    await asyncio.sleep(self._retry_delay(attempt))
                     continue
-                raise VectorIndexError("Qdrant request timed out") from exc
-            except httpx.NetworkError as exc:
-                if attempt < self._max_retries:
-                    await asyncio.sleep(0.25 * (2**attempt))
-                    continue
-                raise VectorIndexError("Unable to connect to Qdrant") from exc
+                message = (
+                    "Qdrant request timed out"
+                    if isinstance(exc, httpx.TimeoutException)
+                    else "Unable to connect to Qdrant"
+                )
+                raise VectorIndexError(message) from exc
             if (allow_not_found and response.status_code == 404) or (
                 allow_conflict and response.status_code == 409
             ):
                 return response
-            if (
-                response.status_code == 429 or response.status_code >= 500
-            ) and attempt < self._max_retries:
-                await asyncio.sleep(0.25 * (2**attempt))
+            if response.status_code in {408, 425, 429, 500, 502, 503, 504} and attempt < (
+                self._max_retries
+            ):
+                await asyncio.sleep(self._retry_delay(attempt, response))
                 continue
             if response.is_error:
                 raise VectorIndexError(f"Qdrant returned HTTP {response.status_code}")
             return response
         raise VectorIndexError("Qdrant request exhausted its retry budget")
+
+    @staticmethod
+    def _retry_delay(attempt: int, response: httpx.Response | None = None) -> float:
+        retry_after = response.headers.get("Retry-After") if response is not None else None
+        if retry_after is not None:
+            try:
+                delay = min(max(float(retry_after), 0), 30)
+            except ValueError:
+                delay = 0.25 * (2**attempt)
+        else:
+            delay = 0.25 * (2**attempt)
+        return delay * random.uniform(0.8, 1.2)

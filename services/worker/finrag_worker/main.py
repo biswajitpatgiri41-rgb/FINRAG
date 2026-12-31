@@ -3,11 +3,13 @@
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 from finrag_core.documents.indexing import DocumentIndexingFailure, DocumentIndexingService
 from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIngestionService
-from finrag_core.documents.storage import LocalDocumentStorage
+from finrag_core.documents.service import DocumentService
+from finrag_core.documents.storage import create_document_storage
 from finrag_core.embeddings.service import EmbeddingBatchService
 from finrag_core.ingestion import DoclingAnalyzer, PDFExtractionSettings, TesseractOCR
 from finrag_core.logging import configure_logging
@@ -20,6 +22,7 @@ from finrag_core.providers.embeddings import (
     embedding_api_key,
 )
 from finrag_core.retrieval.vector_search import QdrantVectorIndex
+from pydantic import SecretStr
 
 from finrag_worker.jobs.document_indexing import DocumentIndexingWorker
 from finrag_worker.jobs.document_ingestion import DocumentIngestionWorker
@@ -41,9 +44,29 @@ async def run_worker() -> None:
     if poll_seconds <= 0:
         raise ValueError("FINRAG_WORKER_POLL_SECONDS must be positive")
     max_bytes = int(os.environ.get("FINRAG_MAX_UPLOAD_MB", "50")) * 1024 * 1024
+    workspace_quota_bytes = (
+        int(os.environ.get("FINRAG_WORKSPACE_STORAGE_QUOTA_MB", "2048")) * 1024 * 1024
+    )
+    retention_days = int(os.environ.get("FINRAG_DOCUMENT_RETENTION_DAYS", "30"))
     max_pages = int(os.environ.get("FINRAG_MAX_PDF_PAGES", "500"))
     data_dir = Path(os.environ.get("FINRAG_DATA_DIR", "./data"))
     storage_root = Path(os.environ.get("FINRAG_DOCUMENT_STORAGE_ROOT", str(data_dir / "documents")))
+    document_storage = create_document_storage(
+        backend=os.environ.get("FINRAG_DOCUMENT_STORAGE_BACKEND", "local").casefold(),
+        local_root=storage_root,
+        r2_account_id=os.environ.get("R2_ACCOUNT_ID"),
+        r2_bucket_name=os.environ.get("R2_BUCKET_NAME"),
+        r2_access_key_id=(
+            SecretStr(os.environ["R2_ACCESS_KEY_ID"])
+            if os.environ.get("R2_ACCESS_KEY_ID")
+            else None
+        ),
+        r2_secret_access_key=(
+            SecretStr(os.environ["R2_SECRET_ACCESS_KEY"])
+            if os.environ.get("R2_SECRET_ACCESS_KEY")
+            else None
+        ),
+    )
     ocr = TesseractOCR(executable=os.environ.get("FINRAG_TESSERACT_CMD"))
     docling = (
         DoclingAnalyzer()
@@ -92,11 +115,24 @@ async def run_worker() -> None:
         max_retries=int(os.environ.get("QDRANT_MAX_RETRIES", "2")),
     )
 
-    database = Database(_database_url())
+    database = Database(
+        _database_url(),
+        pool_size=int(os.environ.get("DATABASE_POOL_SIZE", "5")),
+        max_overflow=int(os.environ.get("DATABASE_MAX_OVERFLOW", "10")),
+        pool_timeout_seconds=float(os.environ.get("DATABASE_POOL_TIMEOUT_SECONDS", "30")),
+        pool_recycle_seconds=int(os.environ.get("DATABASE_POOL_RECYCLE_SECONDS", "1800")),
+    )
     try:
         await database.check_connection()
+        await vector_index.check_connection()
+        document_service = DocumentService(
+            document_storage,
+            max_file_size_bytes=max_bytes,
+            workspace_quota_bytes=workspace_quota_bytes,
+            retention_days=retention_days,
+        )
         service = DocumentIngestionService(
-            LocalDocumentStorage(storage_root),
+            document_storage,
             max_document_bytes=max_bytes,
             extraction_settings=PDFExtractionSettings(max_pages=max_pages),
             ocr_backend=ocr,
@@ -116,6 +152,8 @@ async def run_worker() -> None:
             "FINRAG document worker started (embedding_provider=%s)",
             embedding_provider_name,
         )
+        retention_interval_seconds = max(60.0, poll_seconds)
+        last_retention_check = 0.0
         while True:
             processed = False
             had_failure = False
@@ -138,6 +176,13 @@ async def run_worker() -> None:
                     )
                     processed = True
                     had_failure = True
+            now = time.monotonic()
+            if now - last_retention_check >= retention_interval_seconds:
+                async with database.session_factory() as session:
+                    processed = (
+                        await document_service.purge_expired_documents(session)
+                    ) > 0 or processed
+                last_retention_check = now
             if not processed or had_failure:
                 await asyncio.sleep(poll_seconds)
     finally:
@@ -145,9 +190,12 @@ async def run_worker() -> None:
             await vector_index.aclose()
         finally:
             try:
-                await embedding_provider.aclose()
+                await document_storage.aclose()
             finally:
-                await database.dispose()
+                try:
+                    await embedding_provider.aclose()
+                finally:
+                    await database.dispose()
 
 
 def main() -> None:

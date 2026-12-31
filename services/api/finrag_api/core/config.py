@@ -1,6 +1,7 @@
 """Validated application settings. Secret values must never be logged or returned."""
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: SecretStr | None = None
+    database_pool_size: int = Field(default=5, ge=1, le=100, validation_alias="DATABASE_POOL_SIZE")
+    database_max_overflow: int = Field(
+        default=10, ge=0, le=100, validation_alias="DATABASE_MAX_OVERFLOW"
+    )
+    database_pool_timeout_seconds: float = Field(
+        default=30, gt=0, le=120, validation_alias="DATABASE_POOL_TIMEOUT_SECONDS"
+    )
+    database_pool_recycle_seconds: int = Field(
+        default=1800, ge=60, le=86400, validation_alias="DATABASE_POOL_RECYCLE_SECONDS"
+    )
     auth_token_pepper: SecretStr | None = None
     web_origin: str = Field(default="http://localhost:3000", validation_alias="FINRAG_WEB_ORIGIN")
     public_web_url: str | None = Field(default=None, validation_alias="FINRAG_PUBLIC_WEB_URL")
@@ -31,6 +42,13 @@ class Settings(BaseSettings):
     nvidia_max_retries: int = Field(default=2, ge=0, le=5)
     nvidia_max_concurrent_requests: int = Field(default=4, ge=1, le=128)
     data_dir: Path = Field(default=Path("./data"), validation_alias="FINRAG_DATA_DIR")
+    document_storage_backend: Literal["local", "r2"] = Field(
+        default="local", validation_alias="FINRAG_DOCUMENT_STORAGE_BACKEND"
+    )
+    r2_account_id: str | None = None
+    r2_bucket_name: str | None = None
+    r2_access_key_id: SecretStr | None = None
+    r2_secret_access_key: SecretStr | None = None
     max_upload_mb: int = Field(default=50, ge=1, le=2048, validation_alias="FINRAG_MAX_UPLOAD_MB")
     workspace_storage_quota_mb: int = Field(
         default=2048, ge=1, le=1048576, validation_alias="FINRAG_WORKSPACE_STORAGE_QUOTA_MB"
@@ -82,6 +100,21 @@ class Settings(BaseSettings):
             return value.strip()
         return value
 
+    @field_validator(
+        "r2_account_id",
+        "r2_bucket_name",
+        "r2_access_key_id",
+        "r2_secret_access_key",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_r2_settings(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_nvidia_model_configuration(self) -> "Settings":
         if (self.nvidia_primary_api_key is None) != (self.nvidia_primary_model is None):
@@ -96,6 +129,19 @@ class Settings(BaseSettings):
             raise ValueError("NVIDIA secondary model requires a configured primary model")
         if self.nvidia_secondary_model == self.nvidia_primary_model and self.nvidia_primary_model:
             raise ValueError("NVIDIA primary and secondary model IDs must be different")
+        if self.document_storage_backend == "r2" and any(
+            value is None
+            for value in (
+                self.r2_account_id,
+                self.r2_bucket_name,
+                self.r2_access_key_id,
+                self.r2_secret_access_key,
+            )
+        ):
+            raise ValueError(
+                "R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, and "
+                "R2_SECRET_ACCESS_KEY are required for R2 storage"
+            )
         return self
 
     @property

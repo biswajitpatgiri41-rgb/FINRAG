@@ -52,6 +52,13 @@ health check and reports HTTP 503 when the database is missing or unavailable.
 Repositories and service functions own application queries; API routes must
 not issue SQL directly.
 
+The async PostgreSQL pool is configured with `DATABASE_POOL_SIZE` (default 5),
+`DATABASE_MAX_OVERFLOW` (10), `DATABASE_POOL_TIMEOUT_SECONDS` (30), and
+`DATABASE_POOL_RECYCLE_SECONDS` (1800). These values bound per-process
+connections and must be sized against the database connection budget and
+replica count. `pool_pre_ping` remains enabled. SQLite test engines do not
+receive PostgreSQL pool options.
+
 Remote PostgreSQL connections require certificate- and hostname-verified TLS
 (`sslmode=verify-full` through asyncpg). The engine applies that mode when the
 URL does not already specify it and rejects weaker remote `sslmode` settings.
@@ -61,6 +68,14 @@ implicit environment-selected remote host cannot bypass the TLS policy. The
 system trust store is used unless the database URL supplies an appropriate
 verified root certificate configuration. A live staging handshake still must
 be tested.
+
+For a Cloudflare deployment, Hyperdrive can sit between the API and the
+selected PostgreSQL provider. Set `DATABASE_URL` to the Hyperdrive-provided
+connection string only after confirming the deployed Python runtime supports
+the asyncpg connection path and verified TLS policy. Hyperdrive does not change
+PostgreSQL's role as the relational source of truth. No Hyperdrive binding,
+live connection, failover behavior, or migration execution has been verified
+in this repository.
 
 The migration entry point is `services/api/alembic.ini`:
 
@@ -85,3 +100,13 @@ roles. PostgreSQL row-level security and per-workspace database roles are not
 configured. Production role separation, TLS requirements, backup/restore
 drills, replication/failover, and migration execution against live PostgreSQL
 remain untested deployment work.
+
+## Backup and recovery operations
+
+Back up PostgreSQL with the selected provider's managed, point-in-time recovery
+and snapshot features. Store backups in a separate account/project with
+encryption and restricted restore permissions. Before release, document the
+retention window and RPO/RTO, test restoring a backup into an isolated database,
+run `alembic upgrade head` on that restored copy, and verify tenant-scoped
+document metadata and audit history. A successful SQLite migration test is not
+a PostgreSQL backup or recovery drill.

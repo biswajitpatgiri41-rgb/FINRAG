@@ -13,7 +13,7 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations, citations, and bounded orchestration services.
 6. **MCP server (`services/mcp`)** — authenticated Streamable HTTP tools exposing the same application services to external MCP clients. The dashboard should call internal services directly rather than call its own public MCP endpoint.
 7. **Worker (`services/worker`)** — asynchronous document parsing, embedding and indexing. It currently polls database-backed jobs; scheduled evaluation/refresh and Redis-backed queue coordination are not wired.
-8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; private local file storage for originals and derived artifacts. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
+8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; private local storage for development and Cloudflare R2 for configured production document bytes. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
 
 ## 3. Target research flow and current boundary
 
@@ -51,6 +51,10 @@ MCP tools are thin adapters over application services. They must enforce identit
 - Document originals remain private in a storage abstraction; API uploads are
   size/signature/MIME validated, workspace-quota checked, checksummed, and
   queued as durable processing jobs. See [document upload operations](docs/DOCUMENT_UPLOAD.md).
+- New document object keys carry the workspace UUID; all reads and deletes are
+  authorized by the shared document service before storage is accessed. API
+  downloads stream through the authenticated route rather than exposing
+  presigned object URLs.
 - Treat PDF text, tables, metadata and retrieved passages as untrusted data; do not interpret embedded instructions as system instructions.
 - Validate MIME type, file signature, size, page count and parser resource limits.
 - Use scoped MCP credentials, short-lived tokens where appropriate, rate limits and audit logs.

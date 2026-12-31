@@ -64,6 +64,10 @@ provider/model, indexing version, and chunk text. Deletes always include the
 workspace and document IDs; a soft-deleted document queues cleanup across all
 collections using the configured prefix. Physical retention purge waits for
 cleanup jobs and active processing to finish.
+Upserts are capped at 128 points per HTTP request even if a caller supplies a
+larger sequence. The worker checks Qdrant health before claiming jobs. Dense
+search and deletes always include a workspace filter; PostgreSQL remains the
+authorization source of truth.
 
 ## Embedding spaces and re-indexing
 
@@ -115,6 +119,7 @@ reranking are described in [`RETRIEVAL.md`](./RETRIEVAL.md).
 Unit and SQLite integration tests use mock embedding providers and a mock
 Qdrant HTTP transport. They cover stable/repeated indexing, table/page
 provenance, workspace filters, model/dimension isolation, provider errors,
-partial-upsert recovery, retries, and index cleanup. Live PostgreSQL,
-Qdrant, NVIDIA embedding calls, and SentenceTransformer model downloads were
-not verified as part of this phase.
+partial-upsert recovery, bounded upsert batches, transient retry and persistent
+outage reporting, and index cleanup. Live PostgreSQL, Qdrant, NVIDIA embedding
+calls, and SentenceTransformer model downloads were not verified as part of
+this phase.

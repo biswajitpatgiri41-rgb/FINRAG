@@ -7,7 +7,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 ## Phase checklist
 
 - [x] Phase 1 — Repository Audit and Engineering Foundation — TESTED
-- [x] Phase 2 — Database and Persistence Foundation — IMPLEMENTED (PostgreSQL NOT VERIFIED)
+- [x] Phase 2 — Database and Persistence Foundation — BLOCKED (SQLite/mocked checks passed; live PostgreSQL, R2, and Qdrant NOT VERIFIED)
 - [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
 - [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
 - [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
@@ -106,7 +106,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Phase 2 of 15 - Database and Persistence Foundation
 
-- **Status:** IMPLEMENTED (SQLite tests and PostgreSQL DDL compilation passed; live PostgreSQL integration NOT VERIFIED/BLOCKED)
+- **Status:** Initial persistence implementation is IMPLEMENTED. The Phase 2 production-infrastructure follow-up is BLOCKED on live PostgreSQL/R2/Qdrant verification; local SQLite and mocked checks passed.
 - **Scope:** Build the shared asynchronous persistence layer, domain schema, repositories/services, API database lifecycle, Alembic migration, and isolated persistence tests. No financial research workflow or frontend feature was implemented.
 - **Features completed:**
   - Added 25 UUID-keyed SQLAlchemy entities covering identity/access, conversations, document provenance/jobs, financial data, integrations, and observability.
@@ -1015,3 +1015,55 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Security issues discovered:** No credential disclosure. Error bodies and authorization headers remain unlogged; certificate-verification failures are not retried. No automatic model fallback.
 - **Known limitations and unresolved bugs:** NVIDIA's endpoint did not consistently return response headers for completion/SSE requests. Tool calling, live usage reporting, quotas, and sustained latency remain unverified. The application still has no production chat route wiring the provider gateway.
 - **Next phase and prerequisites:** Keep this provider blocked from production use. Investigate service/tenant availability with NVIDIA and repeat the opt-in completion and SSE tests until both succeed consistently; then verify live tool calling/usage and the API research route. No fallback or timeout suppression was added to mask the external failure.
+
+## Phase 2 — Database, Storage and Vector Infrastructure
+
+- **Status:** BLOCKED — local implementation and mocked/in-process tests passed; the requested live PostgreSQL, Cloudflare R2, and Qdrant acceptance tests could not run because Docker and `psql` are unavailable and no staging service credentials were provided.
+- **Features completed:**
+  - Added bounded PostgreSQL pool settings with `pool_pre_ping`, configurable pool size, overflow, timeout, and recycle interval. API and worker share the settings; SQLite tests avoid PostgreSQL-only pool options.
+  - Added a server-side Cloudflare R2 adapter using the S3-compatible API, bounded read streaming, SDK timeout/retry configuration, object size/SHA-256 metadata verification, and cleanup when post-upload validation fails.
+  - New upload keys include the workspace and version UUID. Legacy UUID-only storage keys remain readable and are included in retention cleanup.
+  - Added an authenticated, attachment-only streaming download route. Workspace authorization occurs in the shared document service; downloads are proxy-streamed without presigned URLs.
+  - Added local/R2 storage readiness checks, worker Qdrant startup health checks, bounded Qdrant upsert batches, transient retry/backoff with jitter and `Retry-After`, and periodic retention purging in the worker.
+  - Documented Hyperdrive evaluation, R2 setup/secrets, database pool settings, backup/restore expectations, storage behavior, and live-service limitations.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/documents/storage.py`
+  - `packages/finrag_core/src/finrag_core/documents/service.py`
+  - `packages/finrag_core/src/finrag_core/persistence/database.py`
+  - `packages/finrag_core/src/finrag_core/retrieval/vector_search.py`
+  - `services/api/finrag_api/api/v1/documents.py`
+  - `services/api/finrag_api/core/config.py`, `services/api/finrag_api/main.py`
+  - `services/worker/finrag_worker/main.py`
+  - `packages/finrag_core/tests/test_indexing.py`, `services/api/tests/test_documents.py`, `services/api/tests/test_persistence.py`
+  - `packages/finrag_core/pyproject.toml`, `uv.lock`, `.env.example`
+  - `docs/DATABASE_DESIGN.md`, `docs/DOCUMENT_UPLOAD.md`, `docs/INDEXING_PIPELINE.md`, `ARCHITECTURE.md`, `docs/PRODUCTION_BLOCKERS.md`, `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md`, `docs/PRODUCTION_READINESS_AUDIT.md`
+- **Architecture decisions:**
+  - PostgreSQL remains the relational system of record. Hyperdrive is documented as a potential connection path, not an implemented or validated replacement.
+  - Qdrant remains the initial vector store. No Vectorize migration was attempted.
+  - R2 uses the existing shared `DocumentStorage` service contract. All API and worker operations use the same backend selection; the dashboard never accesses R2 directly.
+  - Signed URLs are not used because document reads pass through the authenticated API and receive workspace authorization.
+  - New storage keys are tenant-scoped. Legacy key reads/deletes are retained for existing local data.
+- **Dependencies added or changed:** Added `boto3>=1.35` to `finrag-core`; `uv.lock` resolves boto3 1.45.11 and its botocore dependencies. `uv lock --check` passed.
+- **Database migrations added:** None; storage and pool changes do not alter the relational schema. Existing Alembic upgrade, schema check, and downgrade were run against a clean temporary SQLite database. PostgreSQL migration behavior remains NOT VERIFIED.
+- **Tests and validation executed:**
+  - `uv run pytest` — **171 passed, 2 skipped, 4 warnings** (173 collected). Skips are existing opt-in live NVIDIA tests. Warnings are SQLAlchemy/SQLite expression-index reflection warnings.
+  - Added mocked R2 upload/download, checksum and cleanup, workspace-scoped storage key, authorized download/denial, missing-object error, Qdrant bounded batch/retry/outage, DB pool configuration/outage, and concurrent SQLite transaction coverage.
+  - `uv run ruff check .` — passed.
+  - `uv run ruff format --check services packages` — passed (170 files).
+  - `uv run mypy services packages` — passed; no issues in 165 source files.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 237 packages resolved.
+  - `pnpm lint` and `pnpm typecheck` — passed. No frontend files changed, so `pnpm build` was not run.
+  - Prettier checks for directly changed Markdown docs and `git diff --check` — passed.
+  - `uv audit --locked` — **failed** on the existing Pillow 13.0.0 `GHSA-rr9w-vmjp-9cg9` vulnerability (no fixed version available) and archived `langchain-community`; this remains an unresolved dependency/release blocker.
+- **Lint and type-check results:** Ruff, mypy, ESLint, TypeScript, and Python compilation passed.
+- **Build results:** No frontend or container build was run. Docker CLI and `psql` were not available; Compose and live infrastructure validation are not claimed.
+- **Security issues discovered:** R2 keys include the workspace UUID; API download authorization is service-side. R2 credentials use `SecretStr`, are passed only to the backend SDK, and are not logged or returned. The actual R2 bucket policy, token scope, private access, and cross-tenant denial against live R2 remain unverified.
+- **Known limitations and unresolved bugs:**
+  - No live PostgreSQL migration/concurrency/rollback or Cloudflare Hyperdrive test.
+  - No live R2 upload/download, credential-scope, network outage, lifecycle or retention test.
+  - No live Qdrant collection/retrieval/deletion/outage test. Qdrant uses workspace filters and bounded/idempotent upserts in code and mocked tests.
+  - R2 upload stages a temporary file locally; production containers need sufficient private ephemeral disk and appropriate cleanup/limits.
+  - Worker still claims PDF ingestion only; accepted non-PDF formats are not extracted. Stale running-job lease recovery and Cloudflare deployment configuration remain outside this phase.
+  - Dependency audit remains blocked by the recorded Pillow advisory and archived optional dependency.
+- **Next phase and prerequisites:** Provision a staging PostgreSQL endpoint and private R2 bucket with least-privilege credentials, plus the selected hosted Qdrant endpoint. Run clean PostgreSQL migrations, TLS and concurrent tenant tests; perform real R2 round trips, unauthorized-access and deletion tests; validate Qdrant retrieval and outage recovery. Select and test a Cloudflare Container/Hyperdrive topology before making any production-readiness claim.

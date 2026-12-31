@@ -5,12 +5,13 @@ import zipfile
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
-from typing import cast
+from typing import BinaryIO, cast
 from uuid import UUID
 
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
+from finrag_api.core.config import Settings
 from finrag_api.core.middleware import DocumentUploadBodyLimitMiddleware
 from finrag_core.authentication.schemas import WorkspaceRole
 from finrag_core.authentication.service import AuthenticationService, SessionCredentials
@@ -32,7 +33,12 @@ from finrag_core.documents.status import (
     ProcessingFailureCode,
     ProcessingJobStatus,
 )
-from finrag_core.documents.storage import LocalDocumentStorage, StoredObject
+from finrag_core.documents.storage import (
+    LocalDocumentStorage,
+    R2DocumentStorage,
+    StoredObject,
+    make_workspace_storage_key,
+)
 from finrag_core.documents.validation import DocumentFormat, validate_document_file
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import (
@@ -43,6 +49,7 @@ from finrag_core.persistence.models import (
     Workspace,
     WorkspaceMembership,
 )
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import event, select
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from starlette.types import Message, Receive, Scope, Send
@@ -211,7 +218,7 @@ async def test_storage_checksum_mismatch_cleans_up_staged_object(
                 declared_media_type="application/pdf",
             )
         assert await session.scalar(select(Document.id)) is None
-    assert list((tmp_path / "mismatched").iterdir()) == []
+    assert not any(path.is_file() for path in (tmp_path / "mismatched").rglob("*"))
 
 
 async def _byte_chunks(content: bytes) -> AsyncIterator[bytes]:
@@ -233,6 +240,122 @@ async def test_local_storage_checks_keys_and_verifies_bytes(tmp_path: Path) -> N
         await storage.delete("../outside")
     await storage.delete(key)
     assert not (tmp_path / "private-documents" / key).exists()
+
+    workspace_id = UUID("a162e508-dcc1-4d54-a850-2b276257e84c")
+    object_id = UUID("be94057b-d3a6-438e-8494-4e8d2b69a623")
+    scoped_key = make_workspace_storage_key(workspace_id, object_id)
+    await storage.put(scoped_key, _byte_chunks(PDF_CONTENT))
+    scoped_chunks = [chunk async for chunk in storage.read_chunks(scoped_key)]
+    assert b"".join(scoped_chunks) == PDF_CONTENT
+    assert (
+        tmp_path
+        / "private-documents"
+        / "workspaces"
+        / workspace_id.hex
+        / "documents"
+        / object_id.hex
+    ).is_file()
+    await storage.delete(scoped_key)
+
+
+class _FakeR2Body:
+    def __init__(self, content: bytes) -> None:
+        self._source = io.BytesIO(content)
+
+    def read(self, amount: int) -> bytes:
+        return self._source.read(amount)
+
+    def close(self) -> None:
+        self._source.close()
+
+
+class _FakeR2Client:
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+        self.metadata: dict[tuple[str, str], str] = {}
+        self.checked_bucket: str | None = None
+        self.corrupt_metadata = False
+
+    def head_bucket(self, *, Bucket: str) -> None:
+        self.checked_bucket = Bucket
+
+    def upload_fileobj(
+        self, Fileobj: BinaryIO, Bucket: str, Key: str, *, ExtraArgs: dict[str, dict[str, str]]
+    ) -> None:
+        self.objects[(Bucket, Key)] = Fileobj.read()
+        self.metadata[(Bucket, Key)] = ExtraArgs["Metadata"]["sha256"]
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, object]:
+        content = self.objects[(Bucket, Key)]
+        return {
+            "ContentLength": len(content),
+            "Metadata": {
+                "sha256": ("0" * 64 if self.corrupt_metadata else self.metadata[(Bucket, Key)])
+            },
+        }
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, _FakeR2Body]:
+        return {"Body": _FakeR2Body(self.objects[(Bucket, Key)])}
+
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self.objects.pop((Bucket, Key), None)
+        self.metadata.pop((Bucket, Key), None)
+
+    def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_r2_storage_uses_tenant_scoped_keys_and_verifies_upload_bytes() -> None:
+    client = _FakeR2Client()
+    storage = R2DocumentStorage(
+        account_id="test-account",
+        bucket_name="finrag-documents",
+        access_key_id=SecretStr("test-access-key"),
+        secret_access_key=SecretStr("test-secret-key"),
+        client=client,
+    )
+    workspace_id = UUID("a162e508-dcc1-4d54-a850-2b276257e84c")
+    object_id = UUID("be94057b-d3a6-438e-8494-4e8d2b69a623")
+    key = make_workspace_storage_key(workspace_id, object_id)
+
+    await storage.check_connection()
+    stored = await storage.put(key, _byte_chunks(PDF_CONTENT))
+    chunks = [chunk async for chunk in storage.read_chunks(key)]
+
+    assert client.checked_bucket == "finrag-documents"
+    assert stored == StoredObject(len(PDF_CONTENT), hashlib.sha256(PDF_CONTENT).hexdigest())
+    assert b"".join(chunks) == PDF_CONTENT
+    assert set(client.objects) == {("finrag-documents", key)}
+    await storage.delete(key)
+    assert client.objects == {}
+    with pytest.raises(DocumentStorageError, match="Invalid internal storage key"):
+        await storage.delete("../other-tenant/object")
+    await storage.aclose()
+
+    corrupt_client = _FakeR2Client()
+    corrupt_client.corrupt_metadata = True
+    corrupt_storage = R2DocumentStorage(
+        account_id="test-account",
+        bucket_name="finrag-documents",
+        access_key_id=SecretStr("test-access-key"),
+        secret_access_key=SecretStr("test-secret-key"),
+        client=corrupt_client,
+    )
+    with pytest.raises(DocumentStorageError, match="checksum verification failed"):
+        await corrupt_storage.put(key, _byte_chunks(PDF_CONTENT))
+    assert corrupt_client.objects == {}
+    await corrupt_storage.aclose()
+
+
+def test_r2_backend_requires_all_server_side_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FINRAG_DOCUMENT_STORAGE_BACKEND", "r2")
+    for name in ("R2_ACCOUNT_ID", "R2_BUCKET_NAME", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(name, "")
+    with pytest.raises(ValidationError, match="R2_ACCOUNT_ID"):
+        Settings()
 
 
 async def _create_owner_workspace(database: Database) -> tuple[UUID, UUID]:
@@ -278,8 +401,35 @@ async def test_upload_tenant_isolation_idempotency_jobs_and_retention(
             idempotency_key="upload-request-0001",
         )
         assert upload.created
+        assert upload.document.id is not None
+        assert upload.document.current_version_id is not None
+        stored_document = await session.get(Document, upload.document.id)
+        assert stored_document is not None
+        assert f"workspaces/{workspace_id.hex}/documents/" in stored_document.storage_key
         assert upload.document.status is DocumentStatus.QUEUED
         assert upload.document.processing_job_status is ProcessingJobStatus.QUEUED
+        download = await service.download(
+            session,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            document_id=upload.document.id,
+        )
+        assert b"".join([chunk async for chunk in download.chunks]) == PDF_CONTENT
+        with pytest.raises(DocumentAccessDeniedError):
+            await service.download(
+                session,
+                workspace_id=workspace_id,
+                user_id=outsider_id,
+                document_id=upload.document.id,
+            )
+        await storage.delete(stored_document.storage_key)
+        with pytest.raises(DocumentStorageError):
+            await service.download(
+                session,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                document_id=upload.document.id,
+            )
 
         replay = await service.upload(
             session,
@@ -375,6 +525,9 @@ async def test_upload_tenant_isolation_idempotency_jobs_and_retention(
         version_id = upload.document.current_version_id
         assert version_id is not None
         assert not (tmp_path / "documents" / version_id.hex).exists()
+        assert not (
+            tmp_path / "documents" / "workspaces" / workspace_id.hex / "documents" / version_id.hex
+        ).exists()
 
 
 def test_document_api_requires_workspace_access_and_csrf(
@@ -450,6 +603,11 @@ def test_document_api_requires_workspace_access_and_csrf(
             == 1
         )
         assert client.get(document_path, headers=headers).status_code == 200
+        downloaded = client.get(f"{document_path}/download", headers=headers)
+        assert downloaded.status_code == 200
+        assert downloaded.content == PDF_CONTENT
+        assert downloaded.headers["content-disposition"].endswith("report.pdf")
+        assert downloaded.headers["cache-control"] == "private, no-store"
         assert client.get(f"{document_path}/status", headers=headers).json()["status"] == "QUEUED"
         assert (
             client.get(f"{document_path}/versions", headers=headers).json()["items"][0][

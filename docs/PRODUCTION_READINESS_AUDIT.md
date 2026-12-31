@@ -294,3 +294,13 @@ choices and capacity targets are supplied.
 The detailed phased tasks and acceptance gates are in
 [`PRODUCTION_IMPLEMENTATION_ROADMAP.md`](./PRODUCTION_IMPLEMENTATION_ROADMAP.md);
 release-blocking items are in [`PRODUCTION_BLOCKERS.md`](./PRODUCTION_BLOCKERS.md).
+
+## Phase 2 infrastructure follow-up
+
+The repository now has a shared local/R2 storage adapter, workspace-scoped
+object keys for new uploads, an authenticated streaming download route, a
+retention purge in the worker loop, configurable PostgreSQL pool bounds, and
+bounded/retried Qdrant operations with a worker startup health check. These
+changes have local tests and mocks only. No live PostgreSQL, R2, Hyperdrive, or
+Qdrant service was available for acceptance testing, so the Cloudflare
+infrastructure blocker remains open and FINRAG is still not production-ready.
