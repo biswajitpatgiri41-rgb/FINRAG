@@ -86,9 +86,13 @@ stub, not an unfinished production implementation.
 
 ## Live-service and product limitations
 
-- The API does not expose a production research/chat/report route or mount a
-  production research tool registry. A complete document-to-cited-answer
-  workflow cannot be exercised.
+- Authenticated research/chat and per-document research API routes now compose
+  the existing core orchestrator, retrieval, evidence checks, financial tools,
+  and conversation persistence. Local unit and route-registration tests pass;
+  no full authenticated, service-backed upload-to-cited-answer workflow has
+  been run. Ingestion does not yet populate normalized financial observations,
+  `/chat` does not expose HTTP streaming, and production MCP research tools are
+  still not composed.
 - MCP is authenticated with FINRAG user-session credentials, not OAuth.
   External client registration, consent, and scoped OAuth credentials are not
   implemented.
@@ -118,8 +122,10 @@ readiness or live-service validation unless explicitly stated.
    the archived RAGAS dependency, and obtain a passing Python dependency audit.
 2. Verify the Next standalone build on Linux and build/run every Docker target
    and Compose service.
-3. Compose and test the production research API/tool registry; complete a real
-   upload-to-cited-answer workflow with tenant-isolation checks.
+3. Persist financial observations from ingested documents; add authenticated
+   API integration tests and complete a real upload-to-cited-answer workflow,
+   including deterministic calculations, streaming and tenant-isolation
+   checks against configured services.
 4. Implement and validate external MCP OAuth/client consent if external
    clients are in scope.
 5. Validate live databases, vector store, providers, OCR, SMTP, telemetry,

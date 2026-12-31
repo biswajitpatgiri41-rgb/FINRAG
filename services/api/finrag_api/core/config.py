@@ -41,6 +41,34 @@ class Settings(BaseSettings):
     nvidia_read_timeout_seconds: float = Field(default=180, gt=0, le=900)
     nvidia_max_retries: int = Field(default=2, ge=0, le=5)
     nvidia_max_concurrent_requests: int = Field(default=4, ge=1, le=128)
+    finrag_embedding_provider: Literal["local", "nvidia"] = Field(
+        default="local", validation_alias="FINRAG_EMBEDDING_PROVIDER"
+    )
+    finrag_embedding_model: str | None = Field(
+        default=None, validation_alias="FINRAG_EMBEDDING_MODEL"
+    )
+    finrag_embedding_device: str | None = Field(
+        default=None, validation_alias="FINRAG_EMBEDDING_DEVICE"
+    )
+    finrag_embedding_batch_size: int = Field(
+        default=64, ge=1, le=1024, validation_alias="FINRAG_EMBEDDING_BATCH_SIZE"
+    )
+    nvidia_embedding_api_key: SecretStr | None = Field(
+        default=None, validation_alias="NVIDIA_API_KEY"
+    )
+    nvidia_embedding_model: str | None = Field(
+        default=None, validation_alias="NVIDIA_EMBEDDING_MODEL"
+    )
+    qdrant_url: str | None = Field(default=None, validation_alias="QDRANT_URL")
+    qdrant_api_key: SecretStr | None = Field(default=None, validation_alias="QDRANT_API_KEY")
+    qdrant_collection: str = Field(default="finrag_chunks", validation_alias="QDRANT_COLLECTION")
+    qdrant_timeout_seconds: float = Field(
+        default=10, gt=0, le=300, validation_alias="QDRANT_TIMEOUT_SECONDS"
+    )
+    qdrant_max_retries: int = Field(default=2, ge=0, le=5, validation_alias="QDRANT_MAX_RETRIES")
+    finrag_reranker_model: str | None = Field(
+        default="BAAI/bge-reranker-base", validation_alias="FINRAG_RERANKER_MODEL"
+    )
     data_dir: Path = Field(default=Path("./data"), validation_alias="FINRAG_DATA_DIR")
     document_storage_backend: Literal["local", "r2"] = Field(
         default="local", validation_alias="FINRAG_DOCUMENT_STORAGE_BACKEND"
@@ -108,6 +136,26 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
+        "finrag_embedding_model",
+        "finrag_embedding_device",
+        "nvidia_embedding_api_key",
+        "nvidia_embedding_model",
+        "qdrant_url",
+        "qdrant_api_key",
+        "finrag_reranker_model",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_research_settings(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator(
         "r2_account_id",
         "r2_bucket_name",
         "r2_access_key_id",
@@ -149,6 +197,15 @@ class Settings(BaseSettings):
                 "R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, and "
                 "R2_SECRET_ACCESS_KEY are required for R2 storage"
             )
+        if self.finrag_embedding_provider == "nvidia" and (
+            self.nvidia_embedding_api_key is None or self.nvidia_embedding_model is None
+        ):
+            raise ValueError(
+                "NVIDIA_API_KEY and NVIDIA_EMBEDDING_MODEL are required when "
+                "FINRAG_EMBEDDING_PROVIDER=nvidia"
+            )
+        if (self.qdrant_url is None) != (self.finrag_embedding_model is None):
+            raise ValueError("QDRANT_URL and FINRAG_EMBEDDING_MODEL must be configured together")
         return self
 
     @property

@@ -21,8 +21,10 @@ from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
 from finrag_api.api.v1.auth import router as auth_router
+from finrag_api.api.v1.chat import router as chat_router
 from finrag_api.api.v1.documents import router as documents_router
 from finrag_api.api.v1.providers import router as providers_router
+from finrag_api.api.v1.research import router as research_router
 from finrag_api.api.v1.usage import router as usage_router
 from finrag_api.core.config import get_settings
 from finrag_api.core.logging import configure_logging
@@ -32,6 +34,7 @@ from finrag_api.core.middleware import (
     SecretRedactionAndAuditMiddleware,
 )
 from finrag_api.core.observability import RequestObservabilityMiddleware
+from finrag_api.core.research import ResearchRuntime, create_research_runtime
 
 mcp_runtime = MCPRuntime()
 
@@ -56,6 +59,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     )
     pricing_catalog = PricingCatalog.load(settings.model_pricing_file)
     database: Database | None = None
+    research_runtime: ResearchRuntime | None = None
     provider_registry = ProviderRegistry()
     document_service: DocumentService | None = None
     try:
@@ -93,6 +97,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             if database_url is not None
             else None
         )
+        if database is not None:
+            research_runtime = await create_research_runtime(
+                settings,
+                provider_registry,
+                pricing_catalog,
+            )
         authentication_service = (
             AuthenticationService(settings.auth_token_pepper.get_secret_value())
             if settings.auth_token_pepper is not None
@@ -103,6 +113,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.provider_registry = provider_registry
         application.state.document_service = document_service
         application.state.model_pricing_catalog = pricing_catalog
+        application.state.research_runtime = research_runtime
+        application.state.research_orchestrator = (
+            research_runtime.orchestrator if research_runtime is not None else None
+        )
         application.state.mcp_runtime = mcp_runtime
         mcp_runtime.database = database
         mcp_runtime.authentication = authentication_service
@@ -111,28 +125,34 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         try:
-            await provider_registry.aclose()
+            if research_runtime is not None:
+                await research_runtime.aclose()
         finally:
             try:
-                if document_service is not None:
-                    await document_service.storage.aclose()
+                await provider_registry.aclose()
             finally:
                 try:
-                    if database is not None:
-                        await database.dispose()
+                    if document_service is not None:
+                        await document_service.storage.aclose()
                 finally:
-                    application.state.database = None
-                    application.state.authentication_service = None
-                    application.state.provider_registry = None
-                    application.state.document_service = None
-                    application.state.model_pricing_catalog = None
-                    application.state.mcp_runtime = None
-                    mcp_runtime.database = None
-                    mcp_runtime.authentication = None
-                    mcp_runtime.document_service = None
-                    application.state.document_job_lifecycle = None
-                    if telemetry_runtime is not None:
-                        telemetry_runtime.shutdown()
+                    try:
+                        if database is not None:
+                            await database.dispose()
+                    finally:
+                        application.state.database = None
+                        application.state.authentication_service = None
+                        application.state.provider_registry = None
+                        application.state.document_service = None
+                        application.state.model_pricing_catalog = None
+                        application.state.research_runtime = None
+                        application.state.research_orchestrator = None
+                        application.state.mcp_runtime = None
+                        mcp_runtime.database = None
+                        mcp_runtime.authentication = None
+                        mcp_runtime.document_service = None
+                        application.state.document_job_lifecycle = None
+                        if telemetry_runtime is not None:
+                            telemetry_runtime.shutdown()
 
 
 app = FastAPI(title="FINRAG API", version="0.1.0", lifespan=lifespan)
@@ -156,6 +176,8 @@ app.add_middleware(
 )
 app.add_middleware(RequestObservabilityMiddleware)
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(research_router, prefix="/api/v1")
+app.include_router(chat_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(providers_router, prefix="/api/v1")
 app.include_router(usage_router, prefix="/api/v1")

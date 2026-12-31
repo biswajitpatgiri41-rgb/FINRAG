@@ -1001,6 +1001,53 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Known limitations and unresolved bugs:** No live PostgreSQL driver/CA/hostname validation was possible; deployment must confirm trust-store and certificate behavior against the actual managed database endpoint.
 - **Next phase and prerequisites:** Before production use, run the staging TLS handshake against the chosen Cloudflare-to-PostgreSQL path and verify valid-certificate acceptance and invalid-certificate rejection. FINRAG remains not production-ready.
 
+## Phase 4 Follow-up — Research Engine and API Integration
+
+- **Status:** IMPLEMENTED (local tests and static checks pass; live infrastructure and full uploaded-document-to-answer workflow remain NOT VERIFIED).
+- **Scope:** Compose the existing `finrag_core` orchestration, retrieval, financial calculation, evidence verification, and conversation persistence behind authenticated FastAPI routes. No frontend or business-logic duplicate was added.
+- **Features completed:**
+  - Composed an API-lifetime research runtime from the configured NVIDIA chat gateway, embedding provider, Qdrant index, retrieval/reranking service, observation loader, typed tools, and existing `ResearchOrchestrator`.
+  - Added authenticated `POST /api/v1/research` and `POST /api/v1/chat`; added workspace-scoped document research at `POST /api/v1/workspaces/{workspace_id}/documents/{document_id}/research`.
+  - Added workspace-authorized conversation listing, detail/history, soft deletion, and research-result lookup.
+  - Preserved per-document research scope inside orchestration tool execution; calls cannot widen the authorized document filter.
+  - Added exact-company, workspace-scoped financial observation discovery. Observations are usable only when their source document/version/chunks are present, ready, and verified; financial calculations remain deterministic core functions.
+  - Enforced active workspace authorization for conversation read/list/delete and research-result routes, including when a user has no conversations in that workspace.
+  - Research routes return explicit bounded errors for provider failures, timeout, incomplete streams, invalid arguments, authorization failures, and database failures; unclassified exceptions are not swallowed.
+- **Important files created or modified:**
+  - `services/api/finrag_api/core/research.py`, `core/config.py`, `core/dependencies.py`, `main.py`
+  - `services/api/finrag_api/api/v1/research.py`, `api/v1/chat.py`
+  - `services/api/tests/test_research_api.py`
+  - `packages/finrag_core/src/finrag_core/financial/research.py`
+  - `packages/finrag_core/src/finrag_core/agents/schemas.py`, `agents/tools.py`, `agents/graph.py`
+  - `packages/finrag_core/src/finrag_core/persistence/repositories.py`
+  - `services/api/pyproject.toml`, `.env.example`, `uv.lock`
+- **Architecture decisions:**
+  - Reuse the core orchestrator and typed tools for API calls; the dashboard must call internal core services, not loop back through public MCP.
+  - NVIDIA chat and embedding keys remain separate server-side settings. The API runtime stays unavailable until its required vector/embedding configuration exists; no model fallback is attempted.
+  - Conversation selectors are always paired with authenticated user and authorized workspace checks.
+- **Dependencies added or changed:** Added the API `vectors` optional dependency extra to its `finrag-core` dependency and refreshed `uv.lock`; `uv lock --check` passes. No new package was introduced by this follow-up.
+- **Database migrations added:** None.
+- **Tests and validation executed:**
+  - Focused core/API regression tests — **43 passed** after the final core/error-handling changes.
+  - Final full Python suite — **186 passed, 2 skipped, 4 warnings in 22.12s**. Skips are opt-in checks; warnings are SQLite/Alembic expression-index reflection warnings.
+  - `uv run --all-packages ruff check .` — passed.
+  - `uv run --all-packages mypy services packages` — passed; no issues in 171 source files.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `uv lock --check` — passed; 238 packages resolved.
+  - Targeted `ruff format --check` for changed Python files — passed; `git diff --check` — passed.
+  - Research route and authorization tests — **3 passed**.
+- **Lint and type-check results:** Ruff lint and mypy passed. Changed-file formatting passed; repository-wide formatting retains the two unrelated issues noted above.
+- **Build results:** No frontend files changed; frontend lint, type-check, or production build was not rerun.
+- **Security issues discovered / unresolved:**
+  - Fixed conversation endpoints to authorize current workspace membership even when querying existing conversation records.
+  - No live tenant-isolation test against PostgreSQL/Qdrant was run.
+  - Phase 3 ingestion currently does not populate normalized `FinancialObservation` records; therefore upload-to-ratio/comparison analysis from arbitrary newly uploaded reports is not complete. The research tool safely reports insufficient evidence unless such provenance-bearing observations exist.
+- **Known limitations and unresolved bugs:**
+  - `/api/v1/chat` currently returns the orchestrator's completed response; it does not expose an HTTP streaming response or a stop-generation endpoint.
+  - API runtime, NVIDIA inference, embeddings, Qdrant, PostgreSQL, full authenticated API research, and a real annual-report-to-cited-answer workflow were not exercised against live services.
+  - Citation correctness relies on the existing retrieval verifier; no new model-generated citations are accepted as verified without source-chunk resolution.
+- **Next phase and prerequisites:** No subsequent phase started. Before claiming end-to-end research readiness, implement and test extraction/persistence of normalized financial observations from ingested documents, add authenticated API integration tests with isolated workspace/document fixtures, and run a complete workflow against configured PostgreSQL, embedding provider, Qdrant, and NVIDIA inference.
+
 ## Phase 1 — NVIDIA Inference and Model Gateway
 
 - **Status:** BLOCKED — implementation and mocked tests pass, but repeatable live completion and streaming are not verified.

@@ -13,6 +13,7 @@ from finrag_core.schemas.financial import FinancialMetric
 ToolName = Literal[
     "search_documents",
     "retrieve_evidence",
+    "search_financial_observations",
     "calculate_financial_metrics",
     "compare_companies",
     "verify_citations",
@@ -35,7 +36,15 @@ class RetrieveEvidenceArguments(StrictToolArguments):
     top_k: int = Field(default=5, ge=1, le=20)
     min_relevance: float = Field(default=0.15, ge=0, le=1)
     filters: RetrievalFilters = Field(default_factory=RetrievalFilters)
-    rerank: bool = False
+    rerank: bool = True
+
+
+class SearchFinancialObservationsArguments(StrictToolArguments):
+    company_query: str = Field(min_length=1, max_length=300)
+    metrics: list[FinancialMetric] = Field(min_length=1, max_length=10)
+    fiscal_year: int | None = Field(default=None, ge=1, le=9999)
+    fiscal_quarter: int | None = Field(default=None, ge=1, le=4)
+    limit: int = Field(default=20, ge=1, le=100)
 
 
 class CalculateFinancialMetricsArguments(StrictToolArguments):
@@ -60,6 +69,7 @@ class GenerateResearchReportArguments(StrictToolArguments):
 TOOL_ARGUMENT_SCHEMAS: dict[str, type[StrictToolArguments]] = {
     "search_documents": SearchDocumentsArguments,
     "retrieve_evidence": RetrieveEvidenceArguments,
+    "search_financial_observations": SearchFinancialObservationsArguments,
     "calculate_financial_metrics": CalculateFinancialMetricsArguments,
     "compare_companies": CompareCompaniesArguments,
     "verify_citations": VerifyCitationsArguments,

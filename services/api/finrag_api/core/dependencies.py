@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from hmac import compare_digest
 
 from fastapi import Depends, HTTPException, Request, status
+from finrag_core.agents.graph import ResearchOrchestrator
 from finrag_core.authentication.service import (
     AuthenticatedPrincipal,
     AuthenticationService,
@@ -65,6 +66,16 @@ def get_document_service(request: Request) -> DocumentService:
             detail="Document storage is unavailable",
         )
     return service
+
+
+def get_research_orchestrator(request: Request) -> ResearchOrchestrator:
+    orchestrator = getattr(request.app.state, "research_orchestrator", None)
+    if not isinstance(orchestrator, ResearchOrchestrator):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Research services are not configured",
+        )
+    return orchestrator
 
 
 async def get_current_principal(

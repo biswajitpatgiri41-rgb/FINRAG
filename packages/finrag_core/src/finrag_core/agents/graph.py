@@ -56,6 +56,7 @@ MAX_TOOL_HISTORY_CONTEXT_CHARACTERS = 100_000
 TOOL_CATEGORIES: dict[str, Literal["retrieval", "financial", "verification", "report"]] = {
     "search_documents": "retrieval",
     "retrieve_evidence": "retrieval",
+    "search_financial_observations": "financial",
     "calculate_financial_metrics": "financial",
     "compare_companies": "financial",
     "verify_citations": "verification",
@@ -124,12 +125,19 @@ class ResearchOrchestrator:
         workspace_id: UUID,
         query: str,
         conversation_id: UUID | None = None,
+        document_ids: Sequence[UUID] | None = None,
         interrupt_before_tools: bool = False,
         on_token: TokenCallback | None = None,
     ) -> ResearchRunResult:
         normalized_query = " ".join(query.split())
         if not normalized_query or len(normalized_query) > MAX_RESEARCH_QUERY_CHARACTERS:
             raise ValueError("Research query must contain 1 to 4000 non-whitespace characters.")
+        if document_ids is not None and (
+            not document_ids
+            or len(document_ids) > 100
+            or len(set(document_ids)) != len(document_ids)
+        ):
+            raise ValueError("Document filters must contain 1 to 100 unique document IDs.")
         turn = await self._store.open_turn(
             session,
             user_id=user_id,
@@ -144,6 +152,7 @@ class ResearchOrchestrator:
             workspace_id=workspace_id,
             conversation_id=turn.conversation_id,
             tool_history=[],
+            document_ids=tuple(document_ids) if document_ids is not None else None,
         )
         messages = [
             item.model_dump(mode="json")

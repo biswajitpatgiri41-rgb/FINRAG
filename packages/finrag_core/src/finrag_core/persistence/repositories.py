@@ -6,8 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from finrag_core.ingestion.schemas import DocumentExtraction
+from finrag_core.persistence.base import utc_now
 
 from .models import (
+    ChatMessage,
     ConversationSession,
     Document,
     DocumentChunk,
@@ -15,6 +17,7 @@ from .models import (
     DocumentProcessingJob,
     DocumentTable,
     DocumentVersion,
+    ToolExecution,
     User,
     Workspace,
     WorkspaceMembership,
@@ -416,3 +419,76 @@ class ConversationRepository:
             .offset(offset)
         )
         return list(result)
+
+    async def list_messages(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        user_id: UUID,
+        conversation_id: UUID,
+        limit: int = 500,
+    ) -> list[ChatMessage]:
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        if await self.get(session, workspace_id, user_id, conversation_id) is None:
+            return []
+        rows = await session.scalars(
+            select(ChatMessage)
+            .where(
+                ChatMessage.workspace_id == workspace_id,
+                ChatMessage.conversation_session_id == conversation_id,
+            )
+            .order_by(ChatMessage.sequence_number.desc())
+            .limit(limit)
+        )
+        return list(reversed(list(rows)))
+
+    async def list_tool_executions(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        user_id: UUID,
+        conversation_id: UUID,
+        limit: int = 100,
+    ) -> list[ToolExecution]:
+        if not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        if await self.get(session, workspace_id, user_id, conversation_id) is None:
+            return []
+        rows = await session.scalars(
+            select(ToolExecution)
+            .where(
+                ToolExecution.workspace_id == workspace_id,
+                ToolExecution.conversation_session_id == conversation_id,
+            )
+            .order_by(ToolExecution.created_at, ToolExecution.id)
+            .limit(limit)
+        )
+        return list(rows)
+
+    async def soft_delete(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: UUID,
+        user_id: UUID,
+        conversation_id: UUID,
+    ) -> bool:
+        if await self._workspace_repository.get_accessible(session, workspace_id, user_id) is None:
+            return False
+        conversation = await session.scalar(
+            select(ConversationSession)
+            .where(
+                ConversationSession.workspace_id == workspace_id,
+                ConversationSession.id == conversation_id,
+                ConversationSession.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if conversation is None:
+            return False
+        conversation.deleted_at = utc_now()
+        await session.commit()
+        return True

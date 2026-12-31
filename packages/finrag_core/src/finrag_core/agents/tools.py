@@ -23,6 +23,7 @@ from finrag_core.agents.schemas import (
     ResearchToolResult,
     RetrieveEvidenceArguments,
     SearchDocumentsArguments,
+    SearchFinancialObservationsArguments,
     StrictToolArguments,
     ToolExecutionRecord,
     VerifyCitationsArguments,
@@ -34,6 +35,7 @@ from finrag_core.authentication.workspaces import (
 from finrag_core.financial.calculations import calculate_margin, calculate_ratio
 from finrag_core.financial.comparisons import compare_companies
 from finrag_core.financial.metrics import get_metric_definition
+from finrag_core.financial.research import search_financial_observations
 from finrag_core.guardrails.prompt_injection import assess_prompt_injection
 from finrag_core.observability import record_tool_call, tracer
 from finrag_core.persistence.models import (
@@ -69,6 +71,7 @@ class ResearchExecutionContext:
     workspace_id: UUID
     conversation_id: UUID
     tool_history: list[ToolExecutionRecord]
+    document_ids: tuple[UUID, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -317,6 +320,17 @@ async def _retrieval_handler(
     min_relevance: float,
     rerank: bool,
 ) -> ResearchToolResult:
+    filters = arguments.filters
+    if context.document_ids is not None:
+        requested_documents = set(filters.document_ids)
+        allowed_documents = set(context.document_ids)
+        if requested_documents and not requested_documents.issubset(allowed_documents):
+            return ResearchToolResult(
+                status="insufficient_evidence",
+                summary="The requested document filter exceeds the authorized research scope.",
+                insufficient_evidence=True,
+            )
+        filters = filters.model_copy(update={"document_ids": list(context.document_ids)})
     request = RetrievalRequest(
         workspace_id=context.workspace_id,
         query=arguments.query,
@@ -324,7 +338,7 @@ async def _retrieval_handler(
         top_k=top_k,
         candidate_k=max(top_k, min(top_k * 3, 200)),
         min_relevance=min_relevance,
-        filters=arguments.filters,
+        filters=filters,
         rerank=rerank,
         max_context_characters=60_000,
     )
@@ -599,6 +613,140 @@ def verification_tool_handlers() -> dict[
     return {"verify_citations": verify}
 
 
+async def search_financial_observation_records(
+    context: ResearchExecutionContext,
+    arguments: SearchFinancialObservationsArguments,
+) -> ResearchToolResult:
+    observations = await search_financial_observations(
+        context.session,
+        workspace_id=context.workspace_id,
+        company_query=arguments.company_query,
+        metrics=arguments.metrics,
+        fiscal_year=arguments.fiscal_year,
+        fiscal_quarter=arguments.fiscal_quarter,
+        limit=arguments.limit,
+    )
+    if context.document_ids is not None:
+        allowed_documents = set(context.document_ids)
+        observations = [
+            observation
+            for observation in observations
+            if observation.source.document_id in allowed_documents
+        ]
+    source_chunks: dict[UUID, set[tuple[UUID, UUID]]] = {}
+    for observation in observations:
+        source = observation.source
+        if source.document_id is None or source.document_version_id is None:
+            continue
+        for chunk_id in source.chunk_ids:
+            source_chunks.setdefault(chunk_id, set()).add(
+                (source.document_id, source.document_version_id)
+            )
+    citations_by_chunk: dict[UUID, EvidenceCitation] = {}
+    if source_chunks:
+        statement = (
+            select(DocumentChunk, DocumentVersion, Document)
+            .join(
+                DocumentVersion,
+                (DocumentVersion.workspace_id == DocumentChunk.workspace_id)
+                & (DocumentVersion.id == DocumentChunk.document_version_id),
+            )
+            .join(
+                Document,
+                (Document.workspace_id == DocumentVersion.workspace_id)
+                & (Document.id == DocumentVersion.document_id),
+            )
+            .where(
+                DocumentChunk.workspace_id == context.workspace_id,
+                DocumentChunk.id.in_(source_chunks),
+                Document.status == "READY",
+                Document.deleted_at.is_(None),
+            )
+        )
+        for chunk, version, document in (await context.session.execute(statement)).all():
+            metadata = chunk.metadata_json
+            page_number = metadata.get("page_number")
+            content_hash = metadata.get("content_hash")
+            source_type = metadata.get("source_type", "page_text")
+            section = metadata.get("section")
+            document_title = document.metadata_json.get("title")
+            if (
+                not isinstance(page_number, int)
+                or isinstance(page_number, bool)
+                or not isinstance(content_hash, str)
+                or not isinstance(source_type, str)
+                or source_chunks[chunk.id] != {(version.document_id, version.id)}
+            ):
+                continue
+            citations_by_chunk[chunk.id] = EvidenceCitation(
+                document_id=document.id,
+                document_version_id=version.id,
+                document_title=(
+                    document_title
+                    if isinstance(document_title, str)
+                    else document.original_filename
+                ),
+                document_version=version.version_number,
+                chunk_id=chunk.id,
+                page_number=page_number,
+                source_table_id=chunk.source_table_id,
+                source_type=source_type,
+                filename=document.original_filename,
+                section=section if isinstance(section, str) else None,
+                content_hash=content_hash,
+            )
+    citations = list(citations_by_chunk.values())
+    verification = (
+        await verify_citations(
+            context,
+            VerifyCitationsArguments(citations=citations),
+        )
+        if citations
+        else ResearchToolResult(
+            status="insufficient_evidence",
+            summary="No document-backed financial observations were found.",
+            insufficient_evidence=True,
+        )
+    )
+    verified_chunk_ids = {item.chunk_id for item in verification.verified_citations}
+    supported_observations = [
+        observation
+        for observation in observations
+        if any(chunk_id in verified_chunk_ids for chunk_id in observation.source.chunk_ids)
+    ]
+    return ResearchToolResult(
+        status="succeeded" if supported_observations else "insufficient_evidence",
+        summary=(
+            f"Found {len(supported_observations)} financial observation(s) with verified "
+            "document evidence."
+            if supported_observations
+            else "No financial observations with verifiable document evidence were found."
+        ),
+        data={
+            "observations": [
+                observation.model_dump(mode="json") for observation in supported_observations
+            ]
+        },
+        citations=verification.verified_citations,
+        verified_citations=verification.verified_citations,
+        insufficient_evidence=not supported_observations,
+    )
+
+
+def financial_observation_search_handler() -> Callable[
+    [ResearchExecutionContext, StrictToolArguments], Awaitable[ResearchToolResult]
+]:
+    async def search(
+        context: ResearchExecutionContext,
+        arguments: StrictToolArguments,
+    ) -> ResearchToolResult:
+        if not isinstance(arguments, SearchFinancialObservationsArguments):
+            raise TypeError("search_financial_observations arguments were not validated")
+        return await search_financial_observation_records(context, arguments)
+
+    return search
+
+
 async def generate_research_report(
     context: ResearchExecutionContext,
     arguments: GenerateResearchReportArguments,
@@ -675,6 +823,7 @@ def build_research_tool_handlers(
 ]:
     handlers = retrieval_tool_handlers(retrieval_service)
     handlers.update(financial_tool_handlers(load_observations))
+    handlers["search_financial_observations"] = financial_observation_search_handler()
     handlers.update(verification_tool_handlers())
     handlers["generate_research_report"] = report_tool_handler()
     return handlers
@@ -683,6 +832,12 @@ def build_research_tool_handlers(
 TOOL_DESCRIPTIONS: dict[str, str] = {
     "search_documents": "Search authorized workspace documents for relevant passages.",
     "retrieve_evidence": "Retrieve ranked evidence with source citations and diagnostics.",
+    "search_financial_observations": (
+        "Find exact-company, workspace-scoped stored financial observations for the requested "
+        "metrics and periods. Returns only observations whose source chunks resolve to verified "
+        "documents; use returned IDs for deterministic calculations. Derived metrics require "
+        "their documented input metrics."
+    ),
     "calculate_financial_metrics": (
         "Calculate a metric deterministically from workspace financial observation IDs."
     ),
