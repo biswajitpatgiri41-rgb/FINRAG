@@ -73,21 +73,38 @@ minute rather than on every poll.
 ## Processing boundary
 
 Uploads create queued database jobs and never parse documents in the request
-handler. The worker claims queued PDF jobs using database row locks, verifies
-the stored byte count and checksum, then runs the shared PyMuPDF extraction
-service. Extraction is repeatable by document version and replaces prior page,
-table, and chunk records transactionally. Page numbers, table cell text,
-normalized numeric values, headers, units, currency, footnotes, warnings, and
-per-page provenance are persisted. OCR and Docling are optional and are never
-represented as successful when unavailable.
+handler. The worker claims queued PDF, CSV, XLSX, DOCX, TXT, and Markdown jobs
+using database row locks, verifies the stored byte count and checksum, then
+dispatches to the shared format-specific extraction service. PDFs use PyMuPDF
+with optional OCR/Docling. CSV and XLSX preserve table rows and numeric values;
+CSV extraction recognizes the supported comma, semicolon, tab, and pipe
+delimiters validated at upload.
+XLSX formulas are retained as formula text and are never evaluated. DOCX
+extracts document body paragraphs and tables from bounded OOXML. Plain-text
+formats preserve explicit form-feed page breaks when present. CSV rows and XLSX
+worksheets use logical page IDs; their original row ranges and sheet names are
+stored as source locations, not represented as physical PDF pages.
+
+Extraction is repeatable by document version and replaces prior page/table
+records transactionally. Page numbers, table cell text, normalized numeric
+values, headers, units, currency, footnotes, warnings, and source locations are
+persisted. Explicit fiscal years, quarters, accounting basis, audit terms and
+document-classification observations are stored with the deterministic keyword
+method recorded. Ambiguous numbers and units remain flagged; values are not
+rescaled or converted. OCR and Docling are optional and are never represented
+as successful when unavailable.
 
 Extraction success queues a separate `document_indexing` job. The worker
 creates stable, page- and table-aware chunks, persists their source metadata and
 BM25 terms, generates embeddings, and upserts vectors before marking a document
-`READY`. At this phase the worker claims PDFs only; other supported upload
-formats remain queued until their extraction adapters are implemented. Start
-the worker with the optional indexing extra, sharing `DATABASE_URL`,
-`FINRAG_DATA_DIR`, and `QDRANT_URL` with the deployed services.
+`READY`. The PostgreSQL processing-job table remains the transactional queue
+source of truth: the API stores the job in the same commit as document metadata.
+Cloudflare Queues are not used by this Python worker; adopting them would
+require an outbox/acknowledgement design to avoid losing work between database
+commits and queue publication. Heavy parsing remains in the long-running worker,
+not the short-lived upload handler. Start the worker with the optional indexing
+extra, sharing `DATABASE_URL`, `FINRAG_DATA_DIR`, and `QDRANT_URL` with the
+deployed services.
 
 Local SQLite tests exercise schema and service behavior only. Production
 PostgreSQL skip-locked concurrency, live R2 credentials/permissions and

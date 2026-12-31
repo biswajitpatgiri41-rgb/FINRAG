@@ -1,5 +1,6 @@
 import hashlib
 from collections.abc import AsyncIterator, Sequence
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -8,6 +9,7 @@ import pytest
 import pytest_asyncio
 from finrag_core.documents.indexing import DocumentIndexingFailure, DocumentIndexingService
 from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIngestionService
+from finrag_core.documents.jobs import DocumentJobLifecycle
 from finrag_core.documents.service import DocumentService
 from finrag_core.documents.status import DocumentStatus, ProcessingFailureCode, ProcessingJobStatus
 from finrag_core.documents.storage import LocalDocumentStorage
@@ -31,6 +33,7 @@ from finrag_core.providers.embeddings import (
 from finrag_core.retrieval.vector_search import VectorIndexError, VectorPoint
 from finrag_worker.jobs.document_indexing import DocumentIndexingWorker
 from finrag_worker.jobs.document_ingestion import DocumentIngestionWorker
+from openpyxl import Workbook
 from sqlalchemy import event, select
 from sqlalchemy.engine.interfaces import DBAPIConnection
 
@@ -99,6 +102,7 @@ async def _create_queued_job(
             storage_key=key,
             media_type="application/pdf",
             status=DocumentStatus.QUEUED.value,
+            metadata_json={"format": "pdf"},
         )
         session.add(document)
         await session.flush()
@@ -302,25 +306,13 @@ async def test_indexing_is_idempotent_and_recovers_from_partial_vector_upsert(
     async with database.session_factory() as session:
         failed_job = await session.get(DocumentProcessingJob, indexing_job_id)
         failed_document = await session.get(Document, document.id)
-        owner = await session.scalar(
-            select(User)
-            .join(Workspace, Workspace.owner_user_id == User.id)
-            .where(Workspace.id == document.workspace_id)
-        )
         assert failed_job is not None
         assert failed_document is not None
-        assert owner is not None
-        assert failed_job.status == ProcessingJobStatus.FAILED.value
-        assert failed_document.status == DocumentStatus.FAILED.value
+        assert failed_job.status == ProcessingJobStatus.QUEUED.value
+        assert failed_document.status == DocumentStatus.QUEUED.value
+        failed_job.available_at = failed_job.created_at
+        await session.commit()
 
-    async with database.session_factory() as session:
-        retry_result = await document_service.retry(
-            session,
-            workspace_id=document.workspace_id,
-            user_id=owner.id,
-            document_id=document.id,
-        )
-    assert retry_result.status == DocumentStatus.QUEUED.value
     assert await indexing_worker.run_once()
     async with database.session_factory() as session:
         ready_job = await session.get(DocumentProcessingJob, indexing_job_id)
@@ -446,11 +438,10 @@ async def test_embedding_failure_keeps_document_unready_and_retry_completes(
         assert failed_job is not None
         assert failed_document is not None
         assert extraction_job is not None
-        assert failed_job.status == ProcessingJobStatus.FAILED.value
-        assert failed_document.status == DocumentStatus.FAILED.value
+        assert failed_job.status == ProcessingJobStatus.QUEUED.value
+        assert failed_document.status == DocumentStatus.QUEUED.value
         assert extraction_job.status == ProcessingJobStatus.SUCCEEDED.value
-        failed_job.status = ProcessingJobStatus.QUEUED.value
-        failed_document.status = DocumentStatus.QUEUED.value
+        failed_job.available_at = failed_job.created_at
         await session.commit()
 
     assert await worker.run_once()
@@ -501,3 +492,176 @@ async def test_worker_marks_checksum_failure_without_persisting_extraction(
     assert document is not None
     assert document.status == DocumentStatus.FAILED.value
     assert pages == []
+
+
+@pytest.mark.asyncio
+async def test_csv_and_xlsx_uploads_are_extracted_indexed_and_only_then_ready(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    storage = LocalDocumentStorage(tmp_path / "private-documents")
+    document_service = DocumentService(
+        storage,
+        max_file_size_bytes=1024 * 1024,
+        workspace_quota_bytes=10 * 1024 * 1024,
+        retention_days=1,
+    )
+    csv_content = b"FY2025 Consolidated Revenue,USD millions\nRevenue,1250\nNet income,125\n"
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "FY2025 Consolidated"
+    sheet.append(["Metric", "USD millions"])
+    sheet.append(["Revenue", 1250])
+    xlsx_stream = BytesIO()
+    workbook.save(xlsx_stream)
+    workbook.close()
+    uploads = [
+        (
+            "Annual Report FY2025.csv",
+            csv_content,
+            "text/csv",
+        ),
+        (
+            "results.xlsx",
+            xlsx_stream.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+    ]
+
+    async with database.session_factory() as session:
+        owner = User(email=f"{uuid4().hex}@worker.test", display_name="Dataset owner")
+        workspace = Workspace(name="Dataset workspace", slug=f"ws-{uuid4().hex}", owner=owner)
+        session.add_all([owner, workspace])
+        await session.commit()
+        workspace_id = workspace.id
+        owner_id = owner.id
+
+    uploaded_ids = []
+    for filename, content, media_type in uploads:
+        async with database.session_factory() as session:
+            result = await document_service.upload(
+                session,
+                workspace_id=workspace_id,
+                user_id=owner_id,
+                source=BytesIO(content),
+                filename=filename,
+                declared_media_type=media_type,
+            )
+        assert result.created
+        assert result.document.status is DocumentStatus.QUEUED
+        uploaded_ids.append(result.document.id)
+
+    ingestion_worker = DocumentIngestionWorker(
+        database,
+        DocumentIngestionService(storage, max_document_bytes=1024 * 1024),
+    )
+    vector_index = _MemoryVectorIndex()
+    indexing_worker = DocumentIndexingWorker(
+        database,
+        DocumentIndexingService(
+            EmbeddingBatchService(_DeterministicEmbeddingProvider(), batch_size=4),
+            vector_index,
+        ),
+    )
+
+    assert await ingestion_worker.run_once()
+    assert await ingestion_worker.run_once()
+    async with database.session_factory() as session:
+        before_index = list(
+            await session.scalars(
+                select(Document).where(Document.id.in_(uploaded_ids)).order_by(Document.id)
+            )
+        )
+        persisted_tables = list(
+            await session.scalars(
+                select(DocumentTable).where(DocumentTable.workspace_id == workspace_id)
+            )
+        )
+    assert len(before_index) == 2
+    assert all(document.status == DocumentStatus.INDEXING.value for document in before_index)
+    assert len(persisted_tables) == 2
+    assert all(
+        "Revenue" in " ".join(str(cell) for row in table.cells_json for cell in row)
+        for table in persisted_tables
+    )
+
+    assert await indexing_worker.run_once()
+    assert await indexing_worker.run_once()
+    async with database.session_factory() as session:
+        indexed_documents = list(
+            await session.scalars(select(Document).where(Document.id.in_(uploaded_ids)))
+        )
+        indexed_chunks = list(
+            await session.scalars(
+                select(DocumentChunk).where(DocumentChunk.workspace_id == workspace_id)
+            )
+        )
+    indexed_documents_by_id = {document.id: document for document in indexed_documents}
+    assert all(document.status == DocumentStatus.READY.value for document in indexed_documents)
+    assert indexed_chunks
+    assert {point.document_id for point in vector_index.points.values()} == set(uploaded_ids)
+    csv_document = indexed_documents_by_id[uploaded_ids[0]]
+    xlsx_document = indexed_documents_by_id[uploaded_ids[1]]
+    csv_metadata = csv_document.metadata_json.get("extraction")
+    xlsx_metadata = xlsx_document.metadata_json.get("extraction")
+    assert isinstance(csv_metadata, dict)
+    assert isinstance(xlsx_metadata, dict)
+    classification = csv_metadata.get("classification")
+    assert isinstance(classification, dict)
+    assert classification.get("value") == "annual_report"
+    assert csv_metadata.get("fiscal_periods_observed") == ["2025"]
+    accounting_basis = csv_metadata.get("accounting_basis_observed")
+    assert isinstance(accounting_basis, list)
+    assert "consolidated" in accounting_basis
+    assert xlsx_metadata.get("table_count") == 1
+
+
+@pytest.mark.asyncio
+async def test_retryable_ingestion_failures_back_off_and_dead_letter_at_attempt_limit(
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    storage = LocalDocumentStorage(tmp_path / "private-documents")
+    job_id = await _create_queued_job(database, storage, _financial_pdf())
+    lifecycle = DocumentJobLifecycle()
+
+    async with database.session_factory() as session:
+        await lifecycle.start(session, job_id)
+        await lifecycle.mark_failed(
+            session,
+            job_id,
+            ProcessingFailureCode.PROCESSING_FAILED,
+            retryable=True,
+        )
+    async with database.session_factory() as session:
+        job = await session.get(DocumentProcessingJob, job_id)
+        assert job is not None
+        version = await session.get(DocumentVersion, job.document_version_id)
+        assert version is not None
+        document = await session.get(Document, version.document_id)
+        assert document is not None
+        assert job.status == ProcessingJobStatus.QUEUED.value
+        assert job.attempt_count == 1
+        assert job.dead_lettered_at is None
+        assert document.status == DocumentStatus.QUEUED.value
+        job.available_at = job.created_at
+        job.attempt_count = 4
+        await session.commit()
+        await lifecycle.start(session, job_id)
+        await lifecycle.mark_failed(
+            session,
+            job_id,
+            ProcessingFailureCode.PROCESSING_FAILED,
+            retryable=True,
+        )
+
+    async with database.session_factory() as session:
+        dead_letter = await session.get(DocumentProcessingJob, job_id)
+        assert dead_letter is not None
+        dead_document = await session.get(Document, document.id)
+    assert dead_letter.status == ProcessingJobStatus.FAILED.value
+    assert dead_letter.attempt_count == 5
+    assert dead_letter.dead_lettered_at is not None
+    assert dead_document is not None
+    assert dead_document.status == DocumentStatus.FAILED.value

@@ -1,4 +1,4 @@
-"""Worker-side PDF extraction orchestration shared by FINRAG services."""
+"""Worker-side document extraction orchestration shared by FINRAG services."""
 
 import asyncio
 import hashlib
@@ -8,24 +8,37 @@ from uuid import UUID
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finrag_core.documents.errors import DocumentServiceError
+from finrag_core.documents.errors import (
+    DocumentIntegrityError,
+    DocumentServiceError,
+    DocumentStorageError,
+)
 from finrag_core.documents.jobs import DocumentJobLifecycle
 from finrag_core.documents.status import ProcessingFailureCode
 from finrag_core.documents.storage import DocumentStorage
+from finrag_core.documents.validation import DocumentFormat
+from finrag_core.ingestion.docling import DoclingUnavailableError
+from finrag_core.ingestion.financial import FinancialExtractionSettings, extract_document
 from finrag_core.ingestion.ocr import OCRBackend
 from finrag_core.ingestion.pdf import (
     DoclingLayoutAnalyzer,
     PDFExtractionSettings,
-    extract_pdf,
 )
 from finrag_core.ingestion.schemas import DocumentExtraction
 from finrag_core.persistence.repositories import DocumentExtractionRepository
 
 
 class DocumentIngestionFailure(RuntimeError):
-    def __init__(self, message: str, failure_code: ProcessingFailureCode) -> None:
+    def __init__(
+        self,
+        message: str,
+        failure_code: ProcessingFailureCode,
+        *,
+        retryable: bool = False,
+    ) -> None:
         super().__init__(message)
         self.failure_code = failure_code
+        self.retryable = retryable
 
 
 class DocumentIngestionService:
@@ -35,9 +48,10 @@ class DocumentIngestionService:
         *,
         max_document_bytes: int,
         extraction_settings: PDFExtractionSettings | None = None,
+        financial_settings: FinancialExtractionSettings | None = None,
         ocr_backend: OCRBackend | None = None,
         docling_analyzer: DoclingLayoutAnalyzer | None = None,
-        extractor: Callable[..., DocumentExtraction] = extract_pdf,
+        extractor: Callable[..., DocumentExtraction] = extract_document,
         lifecycle: DocumentJobLifecycle | None = None,
         repository: DocumentExtractionRepository | None = None,
     ) -> None:
@@ -46,6 +60,7 @@ class DocumentIngestionService:
         self._storage = storage
         self._max_document_bytes = max_document_bytes
         self._extraction_settings = extraction_settings or PDFExtractionSettings()
+        self._financial_settings = financial_settings or FinancialExtractionSettings()
         self._ocr_backend = ocr_backend
         self._docling_analyzer = docling_analyzer
         self._extractor = extractor
@@ -62,11 +77,21 @@ class DocumentIngestionService:
                     ProcessingFailureCode.INVALID_DOCUMENT,
                 )
             job, version, document = source
-            if job.job_type != "document_ingestion" or document.media_type != "application/pdf":
+            if job.job_type != "document_ingestion":
                 raise DocumentIngestionFailure(
-                    "This worker only extracts PDF document-ingestion jobs",
+                    "This worker only extracts document-ingestion jobs",
                     ProcessingFailureCode.INVALID_DOCUMENT,
                 )
+            stored_format = document.metadata_json.get("format")
+            if stored_format is None and document.media_type == "application/pdf":
+                stored_format = DocumentFormat.PDF.value
+            try:
+                document_format = DocumentFormat(str(stored_format))
+            except ValueError as exc:
+                raise DocumentIngestionFailure(
+                    "Stored document format is unavailable or unsupported",
+                    ProcessingFailureCode.INVALID_DOCUMENT,
+                ) from exc
             content, checksum = await self._read_verified_content(document.storage_key)
             if len(content) != version.byte_size or checksum != version.content_hash:
                 raise DocumentIngestionFailure(
@@ -80,9 +105,11 @@ class DocumentIngestionService:
                 document_id=document.id,
                 document_version_id=version.id,
                 filename=document.original_filename,
+                document_format=document_format,
                 ocr_backend=self._ocr_backend,
                 docling_analyzer=self._docling_analyzer,
-                settings=self._extraction_settings,
+                pdf_settings=self._extraction_settings,
+                financial_settings=self._financial_settings,
             )
             await self._repository.replace_extraction(
                 session,
@@ -94,22 +121,63 @@ class DocumentIngestionService:
             return extraction
         except DocumentIngestionFailure as exc:
             await session.rollback()
-            await self._lifecycle.mark_failed(session, job_id, exc.failure_code)
+            await self._lifecycle.mark_failed(
+                session,
+                job_id,
+                exc.failure_code,
+                retryable=exc.retryable,
+            )
             raise
         except asyncio.CancelledError:
             await session.rollback()
             await self._lifecycle.mark_failed(
-                session, job_id, ProcessingFailureCode.PROCESSING_FAILED
+                session,
+                job_id,
+                ProcessingFailureCode.PROCESSING_FAILED,
+                retryable=True,
             )
             raise
-        except (DocumentServiceError, OSError, SQLAlchemyError, RuntimeError, ValueError) as exc:
+        except DocumentIntegrityError as exc:
+            await session.rollback()
+            await self._lifecycle.mark_failed(
+                session,
+                job_id,
+                ProcessingFailureCode.CHECKSUM_MISMATCH,
+            )
+            raise DocumentIngestionFailure(
+                "Document extraction or persistence failed",
+                ProcessingFailureCode.CHECKSUM_MISMATCH,
+            ) from exc
+        except DoclingUnavailableError as exc:
             await session.rollback()
             await self._lifecycle.mark_failed(
                 session, job_id, ProcessingFailureCode.PROCESSING_FAILED
             )
             raise DocumentIngestionFailure(
+                "Configured document layout enrichment is unavailable",
+                ProcessingFailureCode.PROCESSING_FAILED,
+            ) from exc
+        except (DocumentStorageError, OSError, SQLAlchemyError, RuntimeError) as exc:
+            await session.rollback()
+            await self._lifecycle.mark_failed(
+                session,
+                job_id,
+                ProcessingFailureCode.PROCESSING_FAILED,
+                retryable=True,
+            )
+            raise DocumentIngestionFailure(
                 "Document extraction or persistence failed",
                 ProcessingFailureCode.PROCESSING_FAILED,
+                retryable=True,
+            ) from exc
+        except (DocumentServiceError, ValueError) as exc:
+            await session.rollback()
+            await self._lifecycle.mark_failed(
+                session, job_id, ProcessingFailureCode.INVALID_DOCUMENT
+            )
+            raise DocumentIngestionFailure(
+                "Document extraction or persistence failed",
+                ProcessingFailureCode.INVALID_DOCUMENT,
             ) from exc
 
     async def _read_verified_content(self, storage_key: str) -> tuple[bytes, str]:

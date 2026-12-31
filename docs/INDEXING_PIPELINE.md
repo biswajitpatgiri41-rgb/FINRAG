@@ -98,8 +98,20 @@ reranking are described in [`RETRIEVAL.md`](./RETRIEVAL.md).
 
 ## Job and recovery behavior
 
-- Extraction completion creates a `document_indexing` job; the indexing worker
-  claims queued jobs using database row locks.
+- The PostgreSQL job row is committed atomically with document metadata and is
+  the worker queue's source of truth. Extraction completion creates a
+  `document_indexing` job; both workers claim due jobs using database row locks.
+- PDF, CSV, XLSX, DOCX, TXT and Markdown extraction runs asynchronously in the
+  worker. PDFs retain physical page provenance and optional OCR/table layout;
+  workbooks retain sheet/row locations and CSV retains row ranges and supports
+  comma, semicolon, tab, and pipe delimiters. No upload
+  request performs parsing or embedding.
+- Transient storage, database, embedding, vector-store and interrupted-job
+  failures retry with bounded exponential delay, up to five attempts. Exhausted
+  jobs are marked failed with `dead_lettered_at` for operational inspection.
+  Manual document retry resets the attempt budget. Invalid/corrupted input,
+  checksum mismatches, and provider configuration/authentication/bad-request
+  errors fail without automatic retry.
 - Embeddings are generated in bounded provider batches. The first valid batch
   establishes the embedding space before old points in that space are removed.
   If a later provider batch fails, the document remains unready and any partial
@@ -111,15 +123,18 @@ reranking are described in [`RETRIEVAL.md`](./RETRIEVAL.md).
 - Deletion cleanup retries up to five times. If all attempts fail, the
   soft-deleted document remains retained and the failed cleanup job requires
   operator intervention before purge.
-- A worker terminated without graceful cancellation can leave a running job;
-  automated stale-job lease recovery is not yet implemented.
+- Abrupt worker termination can leave a job in `running`; automatic stale-job
+  lease recovery is not implemented. Operators must identify and safely requeue
+  such jobs after verifying no worker still owns them.
 
 ## Validation and external-service status
 
 Unit and SQLite integration tests use mock embedding providers and a mock
-Qdrant HTTP transport. They cover stable/repeated indexing, table/page
-provenance, workspace filters, model/dimension isolation, provider errors,
-partial-upsert recovery, bounded upsert batches, transient retry and persistent
-outage reporting, and index cleanup. Live PostgreSQL, Qdrant, NVIDIA embedding
-calls, and SentenceTransformer model downloads were not verified as part of
-this phase.
+Qdrant HTTP transport. They cover PDF/OCR and table provenance, CSV/XLSX/DOCX
+extraction, sheet/row source locations, formula non-evaluation, end-to-end
+upload→extract→index→READY for CSV/XLSX, stable/repeated indexing, workspace
+filters, model/dimension isolation, provider errors, partial-upsert recovery,
+bounded upsert batches, retry scheduling/dead-letter limits, and index cleanup.
+No real annual report was available in the workspace; live PostgreSQL, R2,
+Qdrant, NVIDIA embedding calls, Docling, Tesseract execution, and
+SentenceTransformer model downloads were not verified.

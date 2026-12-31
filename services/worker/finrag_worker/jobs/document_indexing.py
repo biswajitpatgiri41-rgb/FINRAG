@@ -5,6 +5,7 @@ import time
 from finrag_core.documents.indexing import DocumentIndexingService
 from finrag_core.documents.status import DocumentStatus, ProcessingJobStatus
 from finrag_core.observability import record_document_job, tracer
+from finrag_core.persistence.base import utc_now
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import Document, DocumentProcessingJob, DocumentVersion
 from opentelemetry.trace import Status, StatusCode
@@ -48,6 +49,7 @@ class DocumentIndexingWorker:
                 .where(
                     DocumentProcessingJob.job_type == "document_index_delete",
                     DocumentProcessingJob.status == ProcessingJobStatus.QUEUED.value,
+                    DocumentProcessingJob.available_at <= utc_now(),
                     Document.deleted_at.is_not(None),
                     ~deleted_document_has_active_job,
                 )
@@ -73,6 +75,7 @@ class DocumentIndexingWorker:
                     .where(
                         DocumentProcessingJob.job_type == "document_indexing",
                         DocumentProcessingJob.status == ProcessingJobStatus.QUEUED.value,
+                        DocumentProcessingJob.available_at <= utc_now(),
                         Document.status.in_(
                             {DocumentStatus.QUEUED.value, DocumentStatus.INDEXING.value}
                         ),

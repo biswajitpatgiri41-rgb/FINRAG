@@ -12,7 +12,7 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 4. **Agent orchestration (`packages/finrag_core/agents`)** — bounded LangGraph workflows for planning, tool selection, evidence analysis and verification.
 5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations, citations, and bounded orchestration services.
 6. **MCP server (`services/mcp`)** — authenticated Streamable HTTP tools exposing the same application services to external MCP clients. The dashboard should call internal services directly rather than call its own public MCP endpoint.
-7. **Worker (`services/worker`)** — asynchronous document parsing, embedding and indexing. It currently polls database-backed jobs; scheduled evaluation/refresh and Redis-backed queue coordination are not wired.
+7. **Worker (`services/worker`)** — asynchronous PDF/OCR/table and CSV/XLSX/DOCX/text extraction, embedding and indexing. It polls transactional PostgreSQL jobs with bounded retries; scheduled evaluation/refresh, stale-running-job lease recovery and Cloudflare Queue publication are not wired. PostgreSQL jobs remain atomic with uploads; a Cloudflare Queue migration needs an outbox/acknowledgement design.
 8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; private local storage for development and Cloudflare R2 for configured production document bytes. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
 
 ## 3. Target research flow and current boundary

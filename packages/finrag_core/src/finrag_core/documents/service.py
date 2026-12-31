@@ -504,6 +504,9 @@ class DocumentService:
 
         latest_job.status = ProcessingJobStatus.QUEUED.value
         latest_job.error_code = None
+        latest_job.attempt_count = 0
+        latest_job.available_at = utc_now()
+        latest_job.dead_lettered_at = None
         document.status = DocumentStatus.QUEUED.value
         session.add(
             AuditEvent(

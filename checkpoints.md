@@ -8,6 +8,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 - [x] Phase 1 — Repository Audit and Engineering Foundation — TESTED
 - [x] Phase 2 — Database and Persistence Foundation — BLOCKED (SQLite/mocked checks passed; live PostgreSQL, R2, and Qdrant NOT VERIFIED)
+- [x] Phase 3 (current prompt sequence) — Complete Document Ingestion Pipeline — BLOCKED (local synthetic workflow tested; real annual report and live infrastructure NOT VERIFIED)
 - [x] Phase 3 — Authentication and Multi-Tenancy — TESTED (PostgreSQL/SMTP NOT VERIFIED)
 - [x] Phase 4 — NVIDIA Model Provider and Provider Contracts — TESTED (live NVIDIA endpoint NOT VERIFIED)
 - [x] Phase 5 — Document Upload and Secure Storage — TESTED (SQLite; PostgreSQL and worker execution NOT VERIFIED)
@@ -1067,3 +1068,44 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Worker still claims PDF ingestion only; accepted non-PDF formats are not extracted. Stale running-job lease recovery and Cloudflare deployment configuration remain outside this phase.
   - Dependency audit remains blocked by the recorded Pillow advisory and archived optional dependency.
 - **Next phase and prerequisites:** Provision a staging PostgreSQL endpoint and private R2 bucket with least-privilege credentials, plus the selected hosted Qdrant endpoint. Run clean PostgreSQL migrations, TLS and concurrent tenant tests; perform real R2 round trips, unauthorized-access and deletion tests; validate Qdrant retrieval and outage recovery. Select and test a Cloudflare Container/Hyperdrive topology before making any production-readiness claim.
+
+## Phase 3 (current prompt sequence) — Complete Document Ingestion Pipeline
+
+- **Status:** BLOCKED — local synthetic ingestion/indexing tests pass; the required real annual-report workflow and production infrastructure checks were not run.
+- **Implementation status:** IMPLEMENTED for the local extraction adapters and durable PostgreSQL worker pipeline; production acceptance remains BLOCKED.
+- **Features completed:**
+  - Extended the existing worker to dispatch uploaded PDF, CSV, XLSX, DOCX, TXT, and Markdown documents through shared `finrag_core` services; retained a compatibility path for older PDF records without stored format metadata.
+  - Added bounded CSV/XLSX extraction and DOCX text/table extraction. XLSX formulas remain formula text and are not evaluated. CSV row ranges and XLSX sheet/row locations are carried as provenance; generated logical page IDs are not claimed as physical pages.
+  - Added explicit financial metadata observations for fiscal periods, quarters, accounting basis, audit terms, currency, units, parser, format, and deterministic document classification. Ambiguous values/units remain flagged; no financial value rescaling or conversion was introduced.
+  - Persisted extracted financial metadata on the tenant-scoped document record together with transactional page/table replacement. Existing PDF page numbering, OCR, table headers, unit/currency/footnote provenance remain in the PDF adapter.
+  - Added bounded retry scheduling with exponential delay, a five-attempt ceiling, and `dead_lettered_at` state. Manual retry resets the attempt budget. Index cleanup retry also uses the due-time schedule.
+  - Kept the PostgreSQL processing-job table as the queue source of truth because upload/job persistence is one database transaction. Cloudflare Queues were not added; bridging them requires an outbox/acknowledgement mechanism. Heavy extraction remains in the long-running Python worker, not the request handler.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/ingestion/financial.py`, `ingestion/schemas.py`, `ingestion/__init__.py`
+  - `packages/finrag_core/src/finrag_core/documents/ingestion.py`, `documents/indexing.py`, `documents/jobs.py`, `documents/service.py`
+  - `packages/finrag_core/src/finrag_core/persistence/models/documents.py`, `persistence/repositories.py`
+  - `services/worker/finrag_worker/jobs/document_ingestion.py`, `document_indexing.py`
+  - `services/api/migrations/versions/c13a0f8e6d42_add_document_job_retry_schedule.py`
+  - `packages/finrag_core/tests/test_financial_ingestion.py`, `services/worker/tests/test_document_ingestion.py`, `services/api/tests/test_persistence.py`
+  - `packages/finrag_core/pyproject.toml`, root `pyproject.toml`, `uv.lock`
+  - `docs/DOCUMENT_UPLOAD.md`, `docs/INDEXING_PIPELINE.md`, `docs/PRODUCTION_BLOCKERS.md`, `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md`, `ARCHITECTURE.md`
+- **Architecture decisions taken:**
+  - Reused the current shared extraction service, job model, worker, storage abstraction, and indexing service; no duplicate ingestion subsystem was created.
+  - PostgreSQL jobs remain transactionally created with uploads. Cloudflare Queues are deferred until an outbox and acknowledgement protocol exists; using a short-lived request handler for long PDF tasks is explicitly avoided.
+  - XLSX workbooks are parsed read-only with explicit sheet, row, column, cell and upload-size limits. Formula evaluation is disabled. CSV and DOCX have bounded input sizes; OOXML validation remains in the existing upload validator.
+  - A single document `READY` status is reached only after successful vector upserts; extraction success queues a separate indexing job. Failed/partial indexing does not advertise the document as searchable.
+- **Dependencies added or changed:** Added runtime dependency `openpyxl>=3.1.5` to `finrag-core` and development typing dependency `types-openpyxl>=3.1`; `uv.lock` refreshed and resolves 238 packages.
+- **Database migrations added:** `c13a0f8e6d42_add_document_job_retry_schedule.py` adds `available_at`, `dead_lettered_at`, and a due-job index. SQLite Alembic upgrade/schema check/downgrade passed. No live PostgreSQL migration was performed.
+- **Tests created and executed:**
+  - `uv run --all-packages pytest`: **183 passed, 2 skipped, 4 warnings** (185 collected). The skips are existing opt-in live NVIDIA tests; warnings are SQLAlchemy/SQLite expression-index reflection warnings.
+  - Focused extraction/worker/migration set: **45 passed, 3 warnings**. Covers PDF parsing, synthetic scanned-page OCR, financial table provenance, CSV/XLSX/DOCX extraction, supported CSV dialects, formula non-evaluation, parser resource limits/corrupt workbook handling, upload→extract→index→READY for CSV/XLSX with deterministic mocked embeddings/vector storage, retry scheduling and dead-letter limit, existing tenant isolation, and migration upgrade/downgrade.
+  - No actual annual report was available in the repository. No live R2, PostgreSQL, Qdrant, OCR binary, Docling, Cloudflare Queue, or Cloudflare Container test was run.
+- **Lint and type-check results:** `uv run --all-packages ruff check .` passed; `uv run --all-packages mypy services packages` passed with no issues in 168 source files; `uv run python -m compileall -q services packages` passed; targeted Ruff format checks for all changed Python files passed. Full repository Ruff lint passed.
+- **Build results:** No frontend or container files changed; frontend build was not run. `uv lock --check` passed; Prettier checks for directly changed Markdown docs passed.
+- **Security issues discovered:** Existing upload signature/MIME, archive entry/path/encryption and expansion checks are reused. Spreadsheet/XML processing has explicit resource bounds; formulas are not executed. Workspace/service scoping and prior tenant-isolation tests remain enforced. No antivirus scan was added; a live malicious-file corpus, OCR engine behavior, and production parser isolation remain unverified.
+- **Known limitations and unresolved bugs:**
+  - Required real annual-report upload and search validation is NOT VERIFIED; synthetic generated documents are test fixtures, not production evidence.
+  - Live PostgreSQL/R2/Qdrant operations, tenant isolation against deployed services, Cloudflare Hyperdrive/Queues/Containers, Tesseract and Docling execution remain NOT VERIFIED.
+  - Abrupt worker termination can leave `running` jobs without automatic lease recovery. A persistent failure is dead-lettered after five attempts, but crashes bypass the normal failure transition until an operator intervenes.
+  - Classification and fiscal-period extraction are deterministic heuristic observations, not authoritative financial metadata; ambiguities require review. PDF OCR quality and financial table correctness require a real, representative evaluation corpus.
+- **Next phase and prerequisites:** Supply an authorized real annual report (including a scanned/table-heavy sample where available), provision staging PostgreSQL/R2/Qdrant, and execute the complete upload→validation→storage→extract/OCR/table→metadata→chunk/embed/index→search workflow with tenant-denial and outage/retry checks. Decide whether to retain PostgreSQL polling or add Cloudflare Queues via a transactional outbox; do not mark production-ready before these gates pass.

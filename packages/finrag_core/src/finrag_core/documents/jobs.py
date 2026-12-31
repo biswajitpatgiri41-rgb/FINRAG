@@ -1,5 +1,6 @@
 """Persistent document-processing job state transitions for trusted workers."""
 
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -15,7 +16,11 @@ from finrag_core.documents.status import (
     ProcessingFailureCode,
     ProcessingJobStatus,
 )
+from finrag_core.persistence.base import utc_now
 from finrag_core.persistence.models import Document, DocumentProcessingJob, DocumentVersion
+
+MAX_PROCESSING_ATTEMPTS = 5
+MAX_RETRY_DELAY_SECONDS = 300
 
 
 class DocumentJobLifecycle:
@@ -66,6 +71,7 @@ class DocumentJobLifecycle:
             raise InvalidDocumentStateError("Processing job is not queued")
         job.status = ProcessingJobStatus.RUNNING.value
         job.attempt_count += 1
+        job.dead_lettered_at = None
         document.status = DocumentStatus.PROCESSING.value
         await session.commit()
 
@@ -90,6 +96,7 @@ class DocumentJobLifecycle:
         job.status = ProcessingJobStatus.RUNNING.value
         job.attempt_count += 1
         job.error_code = None
+        job.dead_lettered_at = None
         document.status = DocumentStatus.INDEXING.value
         await session.commit()
 
@@ -134,6 +141,8 @@ class DocumentJobLifecycle:
         session: AsyncSession,
         job_id: UUID,
         failure: ProcessingFailureCode,
+        *,
+        retryable: bool = False,
     ) -> None:
         job, _, document = await self._load_locked(session, job_id, allow_deleted=True)
         if job.status != ProcessingJobStatus.RUNNING.value or document.status not in {
@@ -141,7 +150,19 @@ class DocumentJobLifecycle:
             DocumentStatus.INDEXING.value,
         }:
             raise InvalidDocumentStateError("Only active processing jobs can fail")
-        job.status = ProcessingJobStatus.FAILED.value
+        now = utc_now()
         job.error_code = failure.value
-        document.status = DocumentStatus.FAILED.value
+        if retryable and job.attempt_count < MAX_PROCESSING_ATTEMPTS:
+            delay_seconds = min(
+                2 ** max(job.attempt_count - 1, 0),
+                MAX_RETRY_DELAY_SECONDS,
+            )
+            job.status = ProcessingJobStatus.QUEUED.value
+            job.available_at = now + timedelta(seconds=delay_seconds)
+            job.dead_lettered_at = None
+            document.status = DocumentStatus.QUEUED.value
+        else:
+            job.status = ProcessingJobStatus.FAILED.value
+            job.dead_lettered_at = now if job.attempt_count >= MAX_PROCESSING_ATTEMPTS else None
+            document.status = DocumentStatus.FAILED.value
         await session.commit()

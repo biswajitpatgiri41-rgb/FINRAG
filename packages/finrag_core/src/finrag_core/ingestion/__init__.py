@@ -1,6 +1,12 @@
 """Reusable document parsing and extraction services."""
 
 from .docling import DoclingAnalyzer, DoclingUnavailableError
+from .financial import (
+    FinancialExtractionSettings,
+    extract_document,
+    extract_financial_metadata,
+    extract_tabular_document,
+)
 from .metrics import table_cell_accuracy
 from .ocr import OCRProcessingError, OCRResult, OCRUnavailableError, TesseractOCR
 from .pdf import PDFExtractionSettings, extract_pdf
@@ -27,6 +33,7 @@ __all__ = [
     "ExtractedTable",
     "ExtractionWarning",
     "ExtractionWarningCode",
+    "FinancialExtractionSettings",
     "OCRProcessingError",
     "OCRResult",
     "OCRUnavailableError",
@@ -35,6 +42,9 @@ __all__ = [
     "TablePageProvenance",
     "TesseractOCR",
     "TextBlock",
+    "extract_document",
+    "extract_financial_metadata",
     "extract_pdf",
+    "extract_tabular_document",
     "table_cell_accuracy",
 ]

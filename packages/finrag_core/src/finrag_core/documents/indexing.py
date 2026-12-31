@@ -1,12 +1,13 @@
 """Shared, idempotent document indexing and index cleanup services."""
 
 import asyncio
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finrag_core.documents.jobs import DocumentJobLifecycle
+from finrag_core.documents.jobs import MAX_RETRY_DELAY_SECONDS, DocumentJobLifecycle
 from finrag_core.documents.status import (
     DocumentStatus,
     ProcessingFailureCode,
@@ -14,13 +15,20 @@ from finrag_core.documents.status import (
 )
 from finrag_core.embeddings.service import EmbeddingBatchService, EmbeddingSpace
 from finrag_core.ingestion.chunker import IndexedChunk, StructureAwareChunker
+from finrag_core.persistence.base import utc_now
 from finrag_core.persistence.indexing import DocumentIndexingRepository
 from finrag_core.persistence.models import (
     Document,
     DocumentProcessingJob,
     DocumentVersion,
 )
-from finrag_core.providers.errors import ProviderError
+from finrag_core.providers.errors import (
+    ProviderAuthenticationError,
+    ProviderBadRequestError,
+    ProviderConfigurationError,
+    ProviderError,
+    ProviderNotFoundError,
+)
 from finrag_core.retrieval.vector_search import VectorIndex, VectorIndexError, VectorPoint
 
 MAX_INDEX_DELETE_ATTEMPTS = 5
@@ -164,7 +172,10 @@ class DocumentIndexingService:
         except asyncio.CancelledError:
             await session.rollback()
             await self._lifecycle.mark_failed(
-                session, job_id, ProcessingFailureCode.PROCESSING_FAILED
+                session,
+                job_id,
+                ProcessingFailureCode.PROCESSING_FAILED,
+                retryable=True,
             )
             raise
         except (
@@ -177,7 +188,22 @@ class DocumentIndexingService:
         ) as exc:
             await session.rollback()
             await self._lifecycle.mark_failed(
-                session, job_id, ProcessingFailureCode.PROCESSING_FAILED
+                session,
+                job_id,
+                ProcessingFailureCode.PROCESSING_FAILED,
+                retryable=isinstance(
+                    exc,
+                    (ProviderError, VectorIndexError, SQLAlchemyError, OSError, RuntimeError),
+                )
+                and not isinstance(
+                    exc,
+                    (
+                        ProviderConfigurationError,
+                        ProviderAuthenticationError,
+                        ProviderBadRequestError,
+                        ProviderNotFoundError,
+                    ),
+                ),
             )
             raise DocumentIndexingFailure("Document indexing failed") from exc
 
@@ -262,9 +288,16 @@ class DocumentIndexingService:
                 if job.attempt_count < MAX_INDEX_DELETE_ATTEMPTS:
                     job.status = ProcessingJobStatus.QUEUED.value
                     job.error_code = "index_deletion_interrupted"
+                    job.available_at = utc_now() + timedelta(
+                        seconds=min(
+                            2 ** max(job.attempt_count - 1, 0),
+                            MAX_RETRY_DELAY_SECONDS,
+                        )
+                    )
                 else:
                     job.status = ProcessingJobStatus.FAILED.value
                     job.error_code = "index_deletion_failed"
+                    job.dead_lettered_at = utc_now()
                 await session.commit()
             raise
         except (VectorIndexError, SQLAlchemyError, OSError, RuntimeError) as exc:
@@ -274,9 +307,16 @@ class DocumentIndexingService:
                 if job.attempt_count < MAX_INDEX_DELETE_ATTEMPTS:
                     job.status = ProcessingJobStatus.QUEUED.value
                     job.error_code = "index_deletion_retry"
+                    job.available_at = utc_now() + timedelta(
+                        seconds=min(
+                            2 ** max(job.attempt_count - 1, 0),
+                            MAX_RETRY_DELAY_SECONDS,
+                        )
+                    )
                 else:
                     job.status = ProcessingJobStatus.FAILED.value
                     job.error_code = "index_deletion_failed"
+                    job.dead_lettered_at = utc_now()
                 await session.commit()
             raise DocumentIndexingFailure("Document index cleanup failed") from exc
 

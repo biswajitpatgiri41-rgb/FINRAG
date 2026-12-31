@@ -1,10 +1,11 @@
-"""Claim queued PDF jobs and run the shared core extraction service."""
+"""Claim queued document jobs and run the shared core extraction service."""
 
 import time
 
 from finrag_core.documents.ingestion import DocumentIngestionService
 from finrag_core.documents.status import DocumentStatus, ProcessingJobStatus
 from finrag_core.observability import record_document_job, tracer
+from finrag_core.persistence.base import utc_now
 from finrag_core.persistence.database import Database
 from finrag_core.persistence.models import (
     Document,
@@ -37,8 +38,8 @@ class DocumentIngestionWorker:
                 .where(
                     DocumentProcessingJob.job_type == "document_ingestion",
                     DocumentProcessingJob.status == ProcessingJobStatus.QUEUED.value,
+                    DocumentProcessingJob.available_at <= utc_now(),
                     Document.status == DocumentStatus.QUEUED.value,
-                    Document.media_type == "application/pdf",
                     Document.deleted_at.is_(None),
                 )
                 .order_by(DocumentProcessingJob.created_at, DocumentProcessingJob.id)

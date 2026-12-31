@@ -266,6 +266,16 @@ class DocumentExtractionRepository:
         )
         if version is None:
             raise ValueError("Document version is not available in the processing workspace")
+        document = await session.scalar(
+            select(Document)
+            .where(
+                Document.workspace_id == workspace_id,
+                Document.id == extraction.document_id,
+            )
+            .with_for_update()
+        )
+        if document is None:
+            raise ValueError("Document is not available in the processing workspace")
 
         await session.execute(
             delete(DocumentChunk).where(
@@ -353,6 +363,10 @@ class DocumentExtractionRepository:
                 )
             )
         version.parser_name = extraction.parser_name
+        document.metadata_json = {
+            **document.metadata_json,
+            "extraction": extraction.document_metadata,
+        }
         await session.flush()
 
 

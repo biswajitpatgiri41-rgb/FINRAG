@@ -13,6 +13,7 @@ dependencies = [
   "numpy>=2.1",
   "pymupdf>=1.25",
   "boto3>=1.35",
+  "openpyxl>=3.1.5",
 ]
 
 [project.optional-dependencies]

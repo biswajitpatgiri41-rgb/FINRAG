@@ -45,6 +45,7 @@ class TablePageProvenance(BaseModel):
     source: str
     rows: list[list[str]]
     repeated_header: bool = False
+    source_location: dict[str, object] = Field(default_factory=dict)
 
 
 class ExtractedTable(BaseModel):
@@ -96,6 +97,7 @@ class DocumentExtraction(BaseModel):
     pages: list[ExtractedPage]
     tables: list[ExtractedTable]
     warnings: list[ExtractionWarning]
+    document_metadata: dict[str, object] = Field(default_factory=dict)
 
 
 class ExpectedTable(BaseModel):

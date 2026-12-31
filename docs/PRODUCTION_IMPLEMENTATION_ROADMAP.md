@@ -220,17 +220,23 @@ Allowed task statuses: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`,
 
 ## Phase 4 — Finish supported ingestion and research features
 
-### 4.1 Implement extraction for every advertised upload type — `BLOCKED`
+### 4.1 Verify complete document ingestion on licensed real reports — `BLOCKED`
 
-- **Task:** Add CSV, XLSX, DOCX, TXT, and Markdown extraction adapters, or
-  reject unsupported types at upload until they are truly processable.
+- **Task:** Run the implemented PDF/OCR/table and CSV/XLSX/DOCX/text extraction
+  adapters against representative, licensed real financial documents and close
+  live service validation.
 - **Relevant files:** `packages/finrag_core/src/finrag_core/ingestion/`,
   document schemas/services, worker job handlers, upload docs and tests.
 - **Dependencies:** Format-specific parser policy and Cloudflare Container
   image/dependency choices.
-- **Expected output:** Complete parser coverage with provenance/quality warnings.
-- **Acceptance criteria:** Every accepted file reaches READY or a typed FAILED
-  state, preserves source/version provenance, and never remains silently queued.
+- **Expected output:** Reproducible real-report ingestion evidence with
+  provenance/quality warnings and a searchable index only after successful
+  vector upserts.
+- **Acceptance criteria:** A real annual report and representative scanned,
+  table-heavy and tabular files reach READY or typed FAILED states, preserve
+  source/version/page/table/unit/period provenance, pass tenant-isolation checks,
+  and are searchable only after successful indexing. Cloud storage/database/
+  vector outage and recovery behavior is recorded, not inferred from mocks.
 - **Required tests:** Valid/invalid/oversize and adversarial files per type,
   table/header/unit expectations, parser timeout/resource tests and retry.
 - **Deployment implications:** Budget Container CPU/RAM/temp disk, OCR binaries,

@@ -314,6 +314,14 @@ def test_alembic_upgrade_and_downgrade_are_reversible(
         row[1] for row in connection.execute("PRAGMA table_info(document_versions)")
     }
     assert "idempotency_key_hash" in document_version_columns
+    processing_job_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(document_processing_jobs)")
+    }
+    assert {"available_at", "dead_lettered_at"}.issubset(processing_job_columns)
+    processing_job_indexes = {
+        row[1] for row in connection.execute("PRAGMA index_list(document_processing_jobs)")
+    }
+    assert "ix_document_jobs_status_available" in processing_job_indexes
     document_schema = connection.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='documents'"
     ).fetchone()
