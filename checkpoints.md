@@ -1423,3 +1423,47 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Worker/API edge rate limits, stale-job lease recovery, live NVIDIA inference, and several pre-existing production blockers remain open; see `docs/PRODUCTION_BLOCKERS.md`.
   - FINRAG is not production-ready.
 - **Next phase and prerequisites:** Stop after Phase 9 implementation. Before any staging/production claim, provide a Linux Docker-compatible runner and an authorized Cloudflare account with Containers enabled; configure verified staging domains and separate secrets/resources; build and preview both Workers; deploy and verify migrations, HTTPS/authentication, PostgreSQL, private R2, Qdrant, NVIDIA inference, ingestion/research, worker recovery, observability, rate limits, and rollback. Decide whether Hyperdrive is mandatory and implement Queue delivery only after the outbox/ack protocol exists.
+
+## Phase 10 — End-to-End Testing and Production Release
+
+- **Status:** BLOCKED — final release assessment is **NOT READY**. Local unit/static gates pass, but the live journey, staging services, Linux build, deployment, and operational gates are not verified.
+- **Implementation status:** Final test/security/deployment/checklist reports are IMPLEMENTED as evidence records. No production integration is marked passed based on mocks or synthetic data.
+- **Features completed:**
+  - Executed the full Python suite, static checks, lock checks, Node dependency audit, and the explicit synthetic BM25 benchmark.
+  - Checked local service availability and the shared browser's login-page error state; no live API, database, Qdrant, or Redis service was available.
+  - Created a step-by-step 20-item journey report, a final security audit, an operator deployment runbook, and a fail-closed production release checklist.
+  - Corrected stale production-blocker descriptions: API startup now assigns the research runtime's tool registry to MCP when a database is configured; live OAuth issuer/client interoperability remains blocked. Marked the earlier readiness audit as a historical snapshot.
+- **Important files created or modified:**
+  - `docs/PRODUCTION_TEST_REPORT.md`
+  - `docs/SECURITY_AUDIT_FINAL.md`
+  - `docs/DEPLOYMENT_RUNBOOK.md`
+  - `docs/PRODUCTION_RELEASE_CHECKLIST.md`
+  - `docs/PRODUCTION_BLOCKERS.md`
+  - `docs/PRODUCTION_READINESS_AUDIT.md`
+  - `checkpoints.md`
+- **Architecture decisions taken:**
+  - Local SQLite, mocked HTTP transports, synthetic data, and in-process MCP tests are reported only as component evidence; none substitutes for the requested live integrations.
+  - The API/MCP source composes a research tool registry when a database-backed research runtime is initialized; no configured PostgreSQL/Qdrant runtime or independent external MCP client proved production behavior.
+  - No live NVIDIA request was made because staging credentials/resources were unavailable and live checks are explicitly opt-in.
+  - Production remains fail-closed until security, Linux build, staging, end-to-end, performance/reliability, monitoring/backup, and rollback gates pass.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None. PostgreSQL migrations were not run; existing reversible migration tests use SQLite and do not satisfy PostgreSQL acceptance.
+- **Tests and validation executed:**
+  - `uv run --all-packages pytest`: **216 passed, 2 skipped, 4 warnings; 218 collected**. Two skips are opt-in live NVIDIA tests; warnings concern SQLite/Alembic expression-index reflection.
+  - `uv run --all-packages ruff check .`: passed; `ruff format --check services packages`: passed, 192 files; `mypy services packages`: passed, 187 files; `python -m compileall -q services packages`: passed.
+  - `uv lock --check`: passed, 239 packages. `uv audit --locked`: **failed** with one Pillow GHSA-rr9w-vmjp-9cg9 advisory and the archived `langchain-community` status.
+  - Frontend ESLint, TypeScript, and `pnpm cloudflare:typecheck`: passed. `pnpm audit --audit-level low`: passed with no known Node vulnerabilities.
+  - Synthetic-only BM25 benchmark: **3 queries/4 cases; Recall@1 0.667, Recall@3/5/10 1.000, MRR 0.833, evidence sufficiency 1.000, p50 0.073 ms, p95 0.202 ms**. Generated-answer quality is `not_run_no_generated_system_answers`; these metrics are not production evidence.
+  - Local TCP availability checks: API 8000, PostgreSQL 5432, Qdrant 6333, Redis 6379, frontend 3001 all **unavailable**. Docker CLI is absent.
+  - Shared browser snapshot showed the sign-in page and API-unavailable alert; this was not an authenticated workflow. A Playwright test attempt was **blocked** because the Python Playwright module is missing; no UI automation result is counted as passed.
+  - The Windows OpenNext build failure from Phase 9 remains: Next.js compiled and generated 14 static pages but failed on `EPERM` creating output symlinks. No Linux build or Workers preview passed.
+- **Lint and type-check results:** Ruff, Python format, mypy, compileall, frontend ESLint/TypeScript, and Wrangler/API Worker typechecks passed.
+- **Build results:** No production Linux image build or Cloudflare deployment ran. The previous Windows OpenNext build failed during symlink finalization. No staging acceptance, rollback drill, or report download was executed.
+- **Security issues discovered:** `uv audit` confirms the unresolved Pillow advisory and archived optional `langchain-community`; Node audit has no known vulnerabilities at the low threshold. Staging tenant isolation, SSRF/egress policy, distributed rate limits, live OAuth, backups, and a comprehensive source/image/history scan remain NOT VERIFIED. No credentials were read or added to reports.
+- **Known limitations and unresolved bugs:**
+  - None of the 20 live user-journey steps completed end to end. Registration/sign-in stopped at API unavailability; subsequent storage, processing, research, report, download, and external MCP steps were not run.
+  - No live PostgreSQL, Qdrant, R2, Queues, NVIDIA, OAuth issuer, external MCP client, authorized annual report, or production-like monitoring/backup service was available.
+  - The synthetic evaluation is too small for production quality claims; no representative answer-quality, contradiction, hallucination, or long-document evaluation was run.
+  - No load, DB saturation, queue backlog, outage, interrupted upload, duplicate delivery, or deployed worker-restart test ran.
+  - Pillow advisory, Linux build, staging deployment, production control evidence, monitoring/backup, and rollback gates remain unresolved. FINRAG is **NOT READY**.
+- **Next phase and prerequisites:** No later implementation phase is started. To resume Phase 10 acceptance, provision an authorized isolated Linux/Cloudflare staging environment, PostgreSQL/R2/Qdrant/OAuth/model resources, and an authorized real annual report; install the approved Playwright test runner; resolve or formally disposition the Python advisory; then execute every unchecked item in `docs/PRODUCTION_RELEASE_CHECKLIST.md` and record evidence before reconsidering release.

@@ -7,6 +7,14 @@
 **Target:** Cloudflare-hosted production deployment
 **Decision:** **NOT PRODUCTION-READY**
 
+> **Historical snapshot:** This audit was captured at commit
+> `bdf40eb1442954128b860f996724b6a892eb52ae` and predates the subsequent phase
+> implementations. Some capability descriptions below (including API routes,
+> MCP composition, and Cloudflare setup) are historical and are not the current
+> source-of-truth status. See [the Phase 10 production test report](./PRODUCTION_TEST_REPORT.md),
+> [final security audit](./SECURITY_AUDIT_FINAL.md), and
+> [release checklist](./PRODUCTION_RELEASE_CHECKLIST.md) for current evidence.
+
 This is a repository and local-validation audit, not a penetration test or
 deployment certification. Findings distinguish checked source behavior from
 mocked tests, vendor-documented capability, and unverified live behavior.
