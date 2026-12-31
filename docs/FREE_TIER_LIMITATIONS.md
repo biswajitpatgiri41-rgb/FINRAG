@@ -6,8 +6,9 @@
 
 - The currently open dashboard displays **Workers Free — $0**.
 - The Containers page says enabling Containers requires Workers Paid. Do not enable or deploy a Container.
-- `pnpm exec wrangler whoami` reports that Wrangler is not authenticated. The dashboard account and CLI account are not yet proven to be the same.
-- No Cloudflare resource was created or modified.
+- `pnpm exec wrangler whoami` is authenticated and reports the active account.
+- Read-only `wrangler d1 list`, `wrangler vectorize list`, and `wrangler queues list` found no databases, indexes, or queues.
+- R2 was not queried or enabled; no Cloudflare resource was created or modified.
 - A Free plan display is not proof that all metered products have a hard $0 ceiling. Billing settings and product-specific overage controls were not verified.
 
 ## Relevant free allowances

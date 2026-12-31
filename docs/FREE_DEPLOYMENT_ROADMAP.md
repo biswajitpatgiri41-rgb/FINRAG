@@ -1,6 +1,6 @@
 # FINRAG $0 Cloudflare Deployment Roadmap
 
-**Current state:** Phase 1 compatibility/account audit documented; no resources created.
+**Current state:** Phase 1 compatibility/account audit updated with read-only inventory evidence; no resources created.
 
 **Release assessment:** Not deployed; full Cloudflare Free acceptance is currently blocked by runtime and cost guarantees.
 
@@ -10,14 +10,14 @@
 
 - Confirmed dashboard plan shows Free, $0.
 - Confirmed Containers require Workers Paid; excluded them.
-- Confirmed Wrangler is unauthenticated, so CLI account identity is unverified.
+- Confirmed Wrangler is authenticated and the active account identity is verified.
 - Mapped current PostgreSQL, Qdrant, Python worker, document processing, Next.js, model, and MCP dependencies to Cloudflare Free alternatives and identified gaps.
 - Recorded official free limits and R2 overage risk.
 - No cloud resources, deployments, credentials, billing changes, or application code were changed.
 
 ## Phase 2 — Account identity and zero-cost eligibility gate
 
-**Status: BLOCKED pending product inventory and zero-cost control evidence. Wrangler identity is verified.**
+**Status: IN_PROGRESS — Wrangler identity is verified; D1/Vectorize/Queues inventories are empty, while R2, hard no-charge controls, and live inference remain unverified.**
 
 Prerequisites:
 
@@ -89,4 +89,4 @@ Release only after every required feature has executed against the selected $0 i
 
 ## Immediate next action
 
-Do not start a build/deploy command. Wrangler identity is verified. Continue with read-only product inventory and cost-control verification before any resource is created.
+Do not start a build/deploy command or create R2, D1, Vectorize, Queue, or Workers AI resources. Continue with local compatibility work that does not provision remote state, and obtain explicit approval before charge-capable resources are touched.
