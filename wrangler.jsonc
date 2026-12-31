@@ -9,88 +9,88 @@
   "observability": {
     "enabled": true,
   },
-  "containers": [
+  "d1_databases": [
     {
-      "class_name": "FinragApiContainer",
-      "image": "./infra/docker/python.Dockerfile",
-      "max_instances": 10,
-      "instance_type": "standard-2",
+      "binding": "DB",
+      "database_name": "finrag-free",
+      "database_id": "2d79b2f6-575f-449a-8575-1264629067ab",
+      "migrations_dir": "infra/cloudflare/d1",
     },
   ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "FINRAG_API",
-        "class_name": "FinragApiContainer",
-      },
-    ],
+  "vectorize": [
+    {
+      "binding": "VECTOR_INDEX",
+      "index_name": "finrag-chunks",
+    },
+  ],
+  "ai": {
+    "binding": "AI",
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["FinragApiContainer"],
-    },
-  ],
   "vars": {
-    "FINRAG_ENV": "development",
-    "FINRAG_WEB_ORIGIN": "http://localhost:3000",
-    "FINRAG_PUBLIC_WEB_URL": "http://localhost:3000",
-    "SESSION_COOKIE_SECURE": "false",
-    "FINRAG_DOCUMENT_STORAGE_BACKEND": "local",
+    "FINRAG_ENV": "production",
+    "FINRAG_WEB_ORIGIN": "https://finrag-web-free.samirpatgiri09.workers.dev",
+    "FINRAG_SESSION_SECRET": "managed-by-worker-runtime",
+    "EMBEDDING_MODEL": "@cf/baai/bge-small-en-v1.5",
+    "GENERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    "DAILY_WORKSPACE_AI_LIMIT": "100",
   },
   "env": {
     "staging": {
       "name": "finrag-api-staging",
       "workers_dev": true,
-      "containers": [
+      "d1_databases": [
         {
-          "class_name": "FinragApiContainer",
-          "image": "./infra/docker/python.Dockerfile",
-          "max_instances": 10,
-          "instance_type": "standard-2",
+          "binding": "DB",
+          "database_name": "finrag-free",
+          "database_id": "2d79b2f6-575f-449a-8575-1264629067ab",
+          "migrations_dir": "infra/cloudflare/d1",
         },
       ],
-      "durable_objects": {
-        "bindings": [
-          {
-            "name": "FINRAG_API",
-            "class_name": "FinragApiContainer",
-          },
-        ],
+      "vectorize": [
+        {
+          "binding": "VECTOR_INDEX",
+          "index_name": "finrag-chunks",
+        },
+      ],
+      "ai": {
+        "binding": "AI",
       },
       "vars": {
         "FINRAG_ENV": "staging",
-        "FINRAG_WEB_ORIGIN": "https://staging-app.example.invalid",
-        "FINRAG_PUBLIC_WEB_URL": "https://staging-app.example.invalid",
-        "SESSION_COOKIE_SECURE": "true",
-        "FINRAG_DOCUMENT_STORAGE_BACKEND": "r2",
+        "FINRAG_WEB_ORIGIN": "https://finrag-web-free-staging.samirpatgiri09.workers.dev",
+        "FINRAG_SESSION_SECRET": "managed-by-worker-runtime",
+        "EMBEDDING_MODEL": "@cf/baai/bge-small-en-v1.5",
+        "GENERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+        "DAILY_WORKSPACE_AI_LIMIT": "100",
       },
     },
     "production": {
       "name": "finrag-api-production",
-      "workers_dev": false,
-      "containers": [
+      "workers_dev": true,
+      "d1_databases": [
         {
-          "class_name": "FinragApiContainer",
-          "image": "./infra/docker/python.Dockerfile",
-          "max_instances": 10,
-          "instance_type": "standard-2",
+          "binding": "DB",
+          "database_name": "finrag-free",
+          "database_id": "2d79b2f6-575f-449a-8575-1264629067ab",
+          "migrations_dir": "infra/cloudflare/d1",
         },
       ],
-      "durable_objects": {
-        "bindings": [
-          {
-            "name": "FINRAG_API",
-            "class_name": "FinragApiContainer",
-          },
-        ],
+      "vectorize": [
+        {
+          "binding": "VECTOR_INDEX",
+          "index_name": "finrag-chunks",
+        },
+      ],
+      "ai": {
+        "binding": "AI",
       },
       "vars": {
         "FINRAG_ENV": "production",
-        "FINRAG_WEB_ORIGIN": "https://app.example.invalid",
-        "FINRAG_PUBLIC_WEB_URL": "https://app.example.invalid",
-        "SESSION_COOKIE_SECURE": "true",
-        "FINRAG_DOCUMENT_STORAGE_BACKEND": "r2",
+        "FINRAG_WEB_ORIGIN": "https://finrag-web-free.samirpatgiri09.workers.dev",
+        "FINRAG_SESSION_SECRET": "managed-by-worker-runtime",
+        "EMBEDDING_MODEL": "@cf/baai/bge-small-en-v1.5",
+        "GENERATION_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+        "DAILY_WORKSPACE_AI_LIMIT": "100",
       },
     },
   },

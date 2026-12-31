@@ -1,3 +1,5 @@
+import { processDocumentFile, saveOriginalDocument } from "./document-processing";
+
 export type WorkspaceRole = "OWNER" | "ADMIN" | "RESEARCHER" | "VIEWER";
 
 export interface AuthenticatedUser {
@@ -228,6 +230,16 @@ export interface ReportRecord {
   generated_at: string | null;
 }
 
+export interface ReportDownloadContent {
+  title: string;
+  report_type: string;
+  generated_at: string;
+  format: ReportFormat;
+  executive_summary: string;
+  findings: string[];
+  limitations: string[];
+}
+
 export interface ReportList {
   items: ReportRecord[];
   limit: number;
@@ -308,10 +320,10 @@ export class APIError extends Error {
   }
 }
 
-const API_BASE = (process.env.NEXT_PUBLIC_FINRAG_API_URL ?? "http://localhost:8000").replace(
-  /\/+$/,
-  "",
-);
+const API_BASE = (
+  process.env.NEXT_PUBLIC_FINRAG_API_URL ??
+  "https://finrag-api-production.samirpatgiri09.workers.dev"
+).replace(/\/+$/, "");
 
 interface RequestOptions {
   retrySession?: boolean;
@@ -598,46 +610,38 @@ async function mutation<T>(
   return request<T>(path, init);
 }
 
-function uploadOnce(
+async function uploadOnce(
   workspaceId: string,
   file: File,
-  idempotencyKey: string,
+  _idempotencyKey: string,
   onProgress: (progress: number) => void,
 ): Promise<DocumentUpload> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_BASE}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents`);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
-    const token = csrfCookie();
-    if (token) xhr.setRequestHeader("X-CSRF-Token", token);
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onerror = () => reject(new APIError("The upload could not reach the FINRAG API.", 0));
-    xhr.onload = () => {
-      let payload: unknown;
-      try {
-        payload = JSON.parse(xhr.responseText);
-      } catch {
-        payload = xhr.responseText;
-      }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        reject(
-          new APIError(
-            errorMessage(payload, `Upload failed (${xhr.status}).`),
-            xhr.status,
-            payload,
-          ),
-        );
-        return;
-      }
-      resolve(payload as DocumentUpload);
-    };
-    const form = new FormData();
-    form.append("file", file);
-    xhr.send(form);
-  });
+  onProgress(10);
+  const processed = await processDocumentFile(file);
+  onProgress(60);
+  const registered = await mutation<DocumentUpload>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents`,
+    "POST",
+    {
+      original_filename: processed.originalFilename,
+      media_type: processed.mediaType,
+      checksum_sha256: processed.checksumSha256,
+      byte_size: processed.byteSize,
+    },
+  );
+  onProgress(80);
+  if (processed.chunks.length > 0) {
+    await mutation<{ document_id: string; chunk_count: number; indexed: number }>(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/documents/${encodeURIComponent(
+        registered.document.id,
+      )}/chunks`,
+      "POST",
+      { chunks: processed.chunks },
+    );
+  }
+  await saveOriginalDocument(workspaceId, registered.document.id, file);
+  onProgress(100);
+  return registered;
 }
 
 async function uploadDocument(
@@ -655,6 +659,87 @@ async function uploadDocument(
     }
     throw error;
   }
+}
+
+async function downloadReportExport(
+  workspaceId: string,
+  reportId: string,
+  format: ReportFormat,
+): Promise<Blob> {
+  const content = await request<ReportDownloadContent>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports/${encodeURIComponent(reportId)}/download/${format}`,
+  );
+  const text = [
+    content.title,
+    `Report type: ${content.report_type}`,
+    `Generated: ${content.generated_at}`,
+    "",
+    "Executive summary",
+    content.executive_summary,
+    "",
+    "Findings",
+    ...content.findings,
+    "",
+    "Limitations",
+    ...content.limitations,
+  ].join("\n");
+  if (format === "pdf") {
+    const { jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({ unit: "pt", format: "a4" });
+    const lines = pdf.splitTextToSize(text, 500);
+    let y = 48;
+    for (const line of lines) {
+      if (y > 780) {
+        pdf.addPage();
+        y = 48;
+      }
+      pdf.text(line, 48, y);
+      y += 16;
+    }
+    return pdf.output("blob");
+  }
+  if (format === "docx") {
+    const docx = await import("docx");
+    const document = new docx.Document({
+      sections: [
+        {
+          children: [
+            new docx.Paragraph({ text: content.title, heading: docx.HeadingLevel.TITLE }),
+            new docx.Paragraph(`Report type: ${content.report_type}`),
+            new docx.Paragraph(`Generated: ${content.generated_at}`),
+            new docx.Paragraph("Executive summary"),
+            new docx.Paragraph(content.executive_summary),
+            new docx.Paragraph("Findings"),
+            ...content.findings.map((finding) => new docx.Paragraph(finding)),
+            new docx.Paragraph("Limitations"),
+            ...content.limitations.map((limitation) => new docx.Paragraph(limitation)),
+          ],
+        },
+      ],
+    });
+    const bytes = await docx.Packer.toBlob(document);
+    return bytes;
+  }
+  const ExcelJS = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "FINRAG";
+  const sheet = workbook.addWorksheet("Research Report");
+  sheet.addRow([content.title]);
+  sheet.addRow(["Report type", content.report_type]);
+  sheet.addRow(["Generated", content.generated_at]);
+  sheet.addRow([]);
+  sheet.addRow(["Executive summary"]);
+  sheet.addRow([content.executive_summary]);
+  sheet.addRow([]);
+  sheet.addRow(["Findings"]);
+  content.findings.forEach((finding) => sheet.addRow([finding]));
+  sheet.addRow([]);
+  sheet.addRow(["Limitations"]);
+  content.limitations.forEach((limitation) => sheet.addRow([limitation]));
+  const bytes = await workbook.xlsx.writeBuffer();
+  return new Blob([bytes], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
 }
 
 export const api = {
@@ -821,9 +906,7 @@ export const api = {
         "POST",
       ),
     download: (workspaceId: string, reportId: string, format: ReportFormat) =>
-      requestBlob(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports/${encodeURIComponent(reportId)}/download/${format}`,
-      ),
+      downloadReportExport(workspaceId, reportId, format),
   },
 };
 
