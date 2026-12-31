@@ -6,7 +6,6 @@ requires-python = ">=3.13,<3.14"
 dependencies = ["finrag-core[observability]"]
 
 [project.optional-dependencies]
-docling = ["finrag-core[documents]"]
 indexing = ["finrag-core[vectors]"]
 
 [project.scripts]

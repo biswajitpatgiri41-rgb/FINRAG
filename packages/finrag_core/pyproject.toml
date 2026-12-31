@@ -19,7 +19,6 @@ dependencies = [
 
 [project.optional-dependencies]
 vectors = ["sentence-transformers>=3.3"]
-documents = ["docling>=2.15"]
 agents = ["langgraph>=0.2", "langchain-core>=0.3"]
 observability = [
   "opentelemetry-exporter-otlp-proto-http>=1.30",
