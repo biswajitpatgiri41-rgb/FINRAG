@@ -3,8 +3,13 @@ packages:
   - "packages/*"
 
 allowBuilds:
+  esbuild: true
   sharp: true
+  workerd: true
 
 overrides:
+  glob: 15.0.14
   postcss: 8.5.35
   sharp: 0.35.6
+  terser: 5.51.3
+  ws: 8.23.4

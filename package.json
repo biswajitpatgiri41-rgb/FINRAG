@@ -12,6 +12,7 @@
     "typecheck": "pnpm --filter @finrag/web typecheck",
     "format": "prettier --write . && uv run ruff format services packages",
     "format:check": "prettier --check . && uv run ruff format --check services packages",
+    "cloudflare:typecheck": "wrangler types services/api/cloudflare/worker-configuration.d.ts --config wrangler.jsonc --include-env=false && pnpm --filter @finrag/web exec tsc --project ../../services/api/cloudflare/tsconfig.json",
     "test:api": "uv run pytest services/api/tests",
     "test": "pnpm test:api"
   },
@@ -21,6 +22,7 @@
     "pnpm": ">=12 <13"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "wrangler": "^4.177.0"
   }
 }

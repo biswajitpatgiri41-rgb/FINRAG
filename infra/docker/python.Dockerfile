@@ -28,20 +28,27 @@ RUN groupadd --system finrag \
     && mkdir -p /var/lib/finrag \
     && chown finrag:finrag /var/lib/finrag
 COPY --from=builder /opt/finrag-venv /opt/finrag-venv
+COPY --from=builder /workspace/configs/model-pricing.json /app/configs/model-pricing.json
 WORKDIR /app
 USER finrag
-
-FROM runtime AS api
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
-CMD ["uvicorn", "finrag_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
-
-FROM runtime AS worker
-HEALTHCHECK NONE
-CMD ["finrag-worker"]
 
 FROM runtime AS mcp
 HEALTHCHECK NONE
 EXPOSE 8010
 CMD ["finrag-mcp"]
+
+FROM runtime AS worker
+USER root
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+USER finrag
+HEALTHCHECK NONE
+CMD ["finrag-worker"]
+
+FROM runtime AS api
+ENV FINRAG_MODEL_PRICING_FILE=/app/configs/model-pricing.json
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
+CMD ["uvicorn", "finrag_api.main:app", "--host", "0.0.0.0", "--port", "8000"]

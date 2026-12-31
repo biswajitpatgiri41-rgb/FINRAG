@@ -3,8 +3,10 @@
 import asyncio
 import logging
 import os
+import signal
 import time
 from pathlib import Path
+from types import FrameType
 
 from finrag_core.documents.indexing import DocumentIndexingFailure, DocumentIndexingService
 from finrag_core.documents.ingestion import DocumentIngestionFailure, DocumentIngestionService
@@ -43,7 +45,9 @@ def _database_url() -> str:
     return value
 
 
-async def run_worker() -> None:
+async def run_worker(stop_event: asyncio.Event | None = None) -> None:
+    if stop_event is None:
+        stop_event = asyncio.Event()
     poll_seconds = float(os.environ.get("FINRAG_WORKER_POLL_SECONDS", "2"))
     if poll_seconds <= 0:
         raise ValueError("FINRAG_WORKER_POLL_SECONDS must be positive")
@@ -164,7 +168,7 @@ async def run_worker() -> None:
         )
         retention_interval_seconds = max(60.0, poll_seconds)
         last_retention_check = 0.0
-        while True:
+        while not stop_event.is_set():
             processed = False
             had_failure = False
             for job_worker in (indexing_worker, worker, report_worker):
@@ -201,7 +205,10 @@ async def run_worker() -> None:
                     ) > 0 or processed
                 last_retention_check = now
             if not processed or had_failure:
-                await asyncio.sleep(poll_seconds)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=poll_seconds)
+                except TimeoutError:
+                    pass
     finally:
         try:
             await vector_index.aclose()
@@ -221,8 +228,23 @@ def main() -> None:
         service_name="finrag-worker",
         endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
     )
+
+    async def serve() -> None:
+        loop = asyncio.get_running_loop()
+        stop_event = asyncio.Event()
+        previous_handler = signal.getsignal(signal.SIGTERM)
+
+        def request_shutdown(_: int, __: FrameType | None) -> None:
+            loop.call_soon_threadsafe(stop_event.set)
+
+        signal.signal(signal.SIGTERM, request_shutdown)
+        try:
+            await run_worker(stop_event)
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
+
     try:
-        asyncio.run(run_worker())
+        asyncio.run(serve())
     finally:
         if telemetry_runtime is not None:
             telemetry_runtime.shutdown()

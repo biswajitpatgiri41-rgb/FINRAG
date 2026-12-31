@@ -10,6 +10,9 @@ __pycache__/
 .coverage
 htmlcov/
 .next/
+.open-next/
+.wrangler/
+services/api/cloudflare/worker-configuration.d.ts
 node_modules/
 *.tsbuildinfo
 /data/**

@@ -135,6 +135,13 @@ has not yet been verified. The API's current migrations and verified test bounda
 recorded in [checkpoints.md](checkpoints.md). See
 [ARCHITECTURE.md](ARCHITECTURE.md) and
 [DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) before adding features.
+Cloudflare deployment status, environment separation, deployment steps, and
+rollback procedures are documented in
+[Cloudflare architecture](docs/CLOUDFLARE_ARCHITECTURE.md),
+[environment configuration](docs/CLOUDFLARE_ENVIRONMENTS.md),
+[staging deployment](docs/CLOUDFLARE_DEPLOYMENT.md), and
+[rollback guide](docs/CLOUDFLARE_ROLLBACK.md). No Cloudflare staging deployment
+is currently verified.
 Document upload routes, limits, retention, and the current worker boundary are
 described in `docs/DOCUMENT_UPLOAD.md`.
 Embedding configuration, collection isolation, retries, and re-indexing are

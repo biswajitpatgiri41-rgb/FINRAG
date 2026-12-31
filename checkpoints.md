@@ -1376,3 +1376,50 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Production HSTS/proxy settings, distributed rate limiting, live tenant denial, parser isolation, external model prompt injection, secure deletion across backups, user export, backup restoration, and Cloudflare egress/secret behavior remain NOT VERIFIED.
   - Docker and production services were unavailable. FINRAG is not production-ready.
 - **Next phase and prerequisites:** Monitor/upgrade Pillow once upstream publishes a fixed version, reassess the RAGAS transitive dependency, and run the recommended tests in `docs/PRODUCTION_SECURITY_REVIEW.md` against staging Cloudflare, database, storage, identity, model, and MCP clients. Re-scan and regenerate SBOMs for the exact release artifacts before deployment.
+
+## Phase 9 (Cloudflare deployment track) — Production Migration
+
+- **Status:** BLOCKED — deployment scaffolding and local checks are implemented, but Linux/Workers builds, deployment, and staging acceptance are not verified.
+- **Implementation status:** Cloudflare frontend/API configuration, gateway, container image adjustments, operational scripts, and deployment documentation are IMPLEMENTED locally. This is not a successful Cloudflare deployment or production-readiness claim.
+- **Features completed:**
+  - Configured the existing Next.js application for OpenNext Cloudflare builds and Wrangler while preserving its standalone Docker build.
+  - Added a Cloudflare API Worker gateway with allow-listed server-side environment forwarding, Container startup/readiness handling, eight stateless API shards, and a single MCP shard for process-local Streamable HTTP session state.
+  - Updated the Python image to include model-pricing data and worker-only Tesseract; added graceful SIGTERM handling to the long-running worker and a regression test.
+  - Added guarded PowerShell scripts for migration, deployment, and HTTPS staging smoke checks; the deployment script now completes the frontend build before deploying either Worker.
+  - Kept staging accessible through workers.dev by default and disabled workers.dev access for production, which requires operator-configured custom-domain routes.
+  - Added Cloudflare architecture, environment/secrets, deployment, and rollback documentation; documented missing staging prerequisites and explicitly deferred unsupported integrations.
+  - Resolved Node dependency audit findings introduced by the Cloudflare toolchain with patched workspace overrides; regenerated and structurally validated the lockfile-derived Node SBOM.
+- **Important files created or modified:**
+  - `wrangler.jsonc`, `services/api/cloudflare/worker.ts`, `services/api/cloudflare/tsconfig.json`
+  - `apps/web/open-next.config.ts`, `apps/web/wrangler.jsonc`, `apps/web/package.json`, `apps/web/next.config.ts`, `apps/web/Dockerfile`
+  - `infra/docker/python.Dockerfile`, `services/worker/finrag_worker/main.py`, `services/worker/tests/test_worker_lifecycle.py`
+  - `scripts/cloudflare/deploy.ps1`, `migrate.ps1`, `verify-staging.ps1`
+  - `docs/CLOUDFLARE_ARCHITECTURE.md`, `docs/CLOUDFLARE_ENVIRONMENTS.md`, `docs/CLOUDFLARE_DEPLOYMENT.md`, `docs/CLOUDFLARE_ROLLBACK.md`, `docs/PRODUCTION_BLOCKERS.md`
+  - `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package.json`, `docs/sbom/finrag-node.cdx.json`, `docs/PRODUCTION_SECURITY_REVIEW.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - Use OpenNext as the existing Next.js migration path; do not replace the application with a beta framework.
+  - Run the conventional CPython/FastAPI service in a Cloudflare Container candidate and keep long-running document processing in a supervised Python worker.
+  - PostgreSQL remains the relational system of record. Hyperdrive is Worker-side and is not directly available to this Python Container; the configuration uses the existing direct verified-TLS PostgreSQL path and does not claim Hyperdrive integration.
+  - Cloudflare Queues remain deferred until a transactional outbox, idempotent consumer, acknowledgement, dead-letter, and recovery protocol is implemented and tested. PostgreSQL jobs remain the worker's source of truth.
+  - Use private R2 through the existing S3-compatible adapter and keep Qdrant as the initial vector store.
+- **Dependencies added or changed:** Added `@opennextjs/cloudflare` and Wrangler tooling; refreshed `pnpm-lock.yaml`. Added workspace overrides for `ws` 8.23.4, `glob` 15.0.14, and `terser` 5.51.3 after the initial audit reported seven transitive advisories. Existing Python lockfile and dependencies were not changed in this phase.
+- **Database migrations added:** None. No staging database migration was run.
+- **Tests and validation executed:**
+  - `uv run --all-packages pytest`: **216 passed, 2 skipped, 4 warnings**. Skips are opt-in live NVIDIA tests; warnings are existing SQLite/Alembic expression-index reflection warnings. The worker SIGTERM test ran as part of this suite.
+  - `uv run --all-packages ruff check .`: passed; `ruff format --check services packages`: passed; `mypy services packages`: passed for **187 source files**; `python -m compileall -q services packages`: passed.
+  - `uv lock --check`: passed; **239 packages** resolved.
+  - `pnpm cloudflare:typecheck`, frontend ESLint, and frontend TypeScript checks: passed.
+  - `pnpm audit --audit-level low`: passed; **no known Node vulnerabilities**.
+  - `pnpm install --frozen-lockfile`: passed with the final lockfile.
+  - Node CycloneDX SBOM: **675 components, 1,610 dependency edges, 0 unresolved references**. Python SBOM remains **239 components, 538 dependency edges**.
+  - PowerShell syntax checks, targeted Prettier checks, and `git diff --check`: passed after the final script, documentation, and SBOM updates.
+- **Lint and type-check results:** Python Ruff, mypy, compileall, frontend ESLint/TypeScript, and Cloudflare Worker TypeScript checks passed. The supported Cloudflare/frontend type checks were rerun after final dependency overrides.
+- **Build results:** `pnpm --filter @finrag/web run cf:build` compiled Next.js and generated all 14 static pages, then failed during standalone trace finalization with Windows `EPERM` while creating package symlinks. No Linux build or Workers runtime preview has passed. Docker is unavailable; WSL cannot start because its virtual disk path is missing.
+- **Security issues discovered:** The initial Cloudflare dependency audit found four high, two moderate, and one low advisory across `ws`, `glob`, and `terser`; patched versions are now locked and the full low-level audit is clean. The existing Python Pillow advisory remains unresolved and is tracked under B-08. No secrets were read or added to source. This work does not establish production security.
+- **Known limitations and unresolved bugs:**
+  - No Cloudflare account credentials, Docker-compatible Linux runner, verified staging domains, or isolated staging PostgreSQL/R2/Qdrant/OAuth/model resources were available. No deployment, live service test, rollback drill, or real-document acceptance test ran.
+  - `wrangler.jsonc` intentionally retains `.example.invalid` host placeholders; deployment scripts reject these until owners configure verified HTTPS origins.
+  - Hyperdrive and Cloudflare Queues are not integrated. PostgreSQL direct-connect, Container sizing/cold starts, the long-running worker lifecycle, outbound service connectivity, R2/Qdrant authorization, and staging authentication remain unverified.
+  - Worker/API edge rate limits, stale-job lease recovery, live NVIDIA inference, and several pre-existing production blockers remain open; see `docs/PRODUCTION_BLOCKERS.md`.
+  - FINRAG is not production-ready.
+- **Next phase and prerequisites:** Stop after Phase 9 implementation. Before any staging/production claim, provide a Linux Docker-compatible runner and an authorized Cloudflare account with Containers enabled; configure verified staging domains and separate secrets/resources; build and preview both Workers; deploy and verify migrations, HTTPS/authentication, PostgreSQL, private R2, Qdrant, NVIDIA inference, ingestion/research, worker recovery, observability, rate limits, and rollback. Decide whether Hyperdrive is mandatory and implement Queue delivery only after the outbox/ack protocol exists.

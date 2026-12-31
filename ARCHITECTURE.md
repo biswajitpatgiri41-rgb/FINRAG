@@ -92,3 +92,23 @@ Maintain a golden set of financial questions with expected answers and source ev
 - No public write-capable MCP tools in the first release.
 - No assumption that an NVIDIA trial endpoint is production-grade or permanently free.
 - No claim that OCR/table extraction is correct without validation and evaluation.
+
+## 9. Cloudflare deployment boundary
+
+The prepared Cloudflare topology uses OpenNext for the existing Next.js
+frontend, a Worker/Durable Object gateway for the FastAPI CPython Container,
+private R2 through the existing S3-compatible adapter, direct TLS-verified
+PostgreSQL, and the existing Qdrant service. Eight API request shards and one
+MCP shard are configured as an unmeasured starting point. The long-running
+document worker remains a separately supervised CPython process; the worker
+handles SIGTERM gracefully, but Cloudflare Queue delivery is not wired because
+the current database job transaction has no transactional outbox.
+
+Hyperdrive is a Cloudflare Worker binding and has not been made available to the
+Python Container. The current API therefore uses a direct PostgreSQL connection
+with the shared verified-TLS policy. No configuration or documentation claims
+that Hyperdrive is connected. See
+[Cloudflare architecture](docs/CLOUDFLARE_ARCHITECTURE.md) for runtime limits,
+security boundaries, staging gates, and official platform references. Linux
+container builds, OpenNext Workers preview, and live Cloudflare deployment
+remain NOT VERIFIED.

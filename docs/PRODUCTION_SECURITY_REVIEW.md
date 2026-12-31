@@ -69,8 +69,8 @@ Generated lockfile-derived CycloneDX 1.5 inventories:
 - [Python workspace SBOM](./sbom/finrag-python.cdx.json) — 239 components and
   538 dependency edges, generated from `uv.lock` with all workspace packages,
   extras, and groups using `uv export`.
-- [Node workspace SBOM](./sbom/finrag-node.cdx.json) — 413 package components
-  and 874 dependency edges, derived from all documents in `pnpm-lock.yaml`.
+- [Node workspace SBOM](./sbom/finrag-node.cdx.json) — 675 package components
+  and 1,610 dependency edges, derived from all documents in `pnpm-lock.yaml`.
 
 Both JSON files were parsed and checked for required CycloneDX top-level fields
 and resolvable dependency references. This is structural validation, not
@@ -78,6 +78,16 @@ validation by an independent CycloneDX schema/signature service. The SBOMs
 describe locked dependencies, not necessarily every package installed in a
 specific production image; regenerate them from the release lockfiles during
 each release and retain the output with build provenance.
+
+### Phase 9 Cloudflare dependency follow-up
+
+The initial audit after adding the Cloudflare toolchain reported seven
+transitive Node advisories (four high, two moderate, one low) across the
+`ws`, `glob`, and `terser` dependency paths. Workspace overrides now pin
+`ws` 8.23.4, `glob` 15.0.14, and `terser` 5.51.3. The full
+`pnpm audit --audit-level low` now reports no known vulnerabilities. The Node
+SBOM was regenerated from both pnpm lockfile documents and structurally
+validated with 675 components, 1,610 dependency edges, and no unresolved refs.
 
 The Python audit command is marked experimental by the installed `uv` version.
 Repeat the scans in CI with supported, maintained audit tooling and archive the

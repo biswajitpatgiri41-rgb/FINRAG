@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
@@ -16,6 +18,7 @@
     "react-dom": "19.1.0"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
     "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22",

@@ -1,0 +1,97 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "finrag-api",
+  "main": "services/api/cloudflare/worker.ts",
+  "compatibility_date": "2026-12-31",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+  },
+  "containers": [
+    {
+      "class_name": "FinragApiContainer",
+      "image": "./infra/docker/python.Dockerfile",
+      "max_instances": 10,
+      "instance_type": "standard-2",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FINRAG_API",
+        "class_name": "FinragApiContainer",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["FinragApiContainer"],
+    },
+  ],
+  "vars": {
+    "FINRAG_ENV": "development",
+    "FINRAG_WEB_ORIGIN": "http://localhost:3000",
+    "FINRAG_PUBLIC_WEB_URL": "http://localhost:3000",
+    "SESSION_COOKIE_SECURE": "false",
+    "FINRAG_DOCUMENT_STORAGE_BACKEND": "local",
+  },
+  "env": {
+    "staging": {
+      "name": "finrag-api-staging",
+      "workers_dev": true,
+      "containers": [
+        {
+          "class_name": "FinragApiContainer",
+          "image": "./infra/docker/python.Dockerfile",
+          "max_instances": 10,
+          "instance_type": "standard-2",
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "FINRAG_API",
+            "class_name": "FinragApiContainer",
+          },
+        ],
+      },
+      "vars": {
+        "FINRAG_ENV": "staging",
+        "FINRAG_WEB_ORIGIN": "https://staging-app.example.invalid",
+        "FINRAG_PUBLIC_WEB_URL": "https://staging-app.example.invalid",
+        "SESSION_COOKIE_SECURE": "true",
+        "FINRAG_DOCUMENT_STORAGE_BACKEND": "r2",
+      },
+    },
+    "production": {
+      "name": "finrag-api-production",
+      "workers_dev": false,
+      "containers": [
+        {
+          "class_name": "FinragApiContainer",
+          "image": "./infra/docker/python.Dockerfile",
+          "max_instances": 10,
+          "instance_type": "standard-2",
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "FINRAG_API",
+            "class_name": "FinragApiContainer",
+          },
+        ],
+      },
+      "vars": {
+        "FINRAG_ENV": "production",
+        "FINRAG_WEB_ORIGIN": "https://app.example.invalid",
+        "FINRAG_PUBLIC_WEB_URL": "https://app.example.invalid",
+        "SESSION_COOKIE_SECURE": "true",
+        "FINRAG_DOCUMENT_STORAGE_BACKEND": "r2",
+      },
+    },
+  },
+}
