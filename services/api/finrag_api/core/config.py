@@ -1,7 +1,9 @@
 """Validated application settings. Secret values must never be logged or returned."""
 
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from finrag_mcp.auth import OAuthResourceServerConfig
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -25,7 +27,11 @@ class Settings(BaseSettings):
     auth_token_pepper: SecretStr | None = None
     web_origin: str = Field(default="http://localhost:3000", validation_alias="FINRAG_WEB_ORIGIN")
     public_web_url: str | None = Field(default=None, validation_alias="FINRAG_PUBLIC_WEB_URL")
-    session_cookie_secure: bool = True
+    finrag_env: Literal["development", "test", "staging", "production"] = Field(
+        default="development",
+        validation_alias="FINRAG_ENV",
+    )
+    session_cookie_secure: bool = Field(default=True, validation_alias="SESSION_COOKIE_SECURE")
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str | None = None
@@ -213,6 +219,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_nvidia_model_configuration(self) -> "Settings":
+        if not self.session_cookie_secure and (
+            self.finrag_env != "development" or not _is_loopback_origin(self.web_origin)
+        ):
+            raise ValueError(
+                "SESSION_COOKIE_SECURE=false is allowed only in development with a loopback "
+                "FINRAG_WEB_ORIGIN"
+            )
         if (self.nvidia_primary_api_key is None) != (self.nvidia_primary_model is None):
             raise ValueError(
                 "NVIDIA_PRIMARY_API_KEY and NVIDIA_PRIMARY_MODEL must be configured together"
@@ -307,3 +320,18 @@ class Settings(BaseSettings):
 
 def get_settings() -> Settings:
     return Settings()
+
+
+def _is_loopback_origin(origin: str) -> bool:
+    try:
+        hostname = urlsplit(origin).hostname
+    except ValueError:
+        return False
+    if hostname is None:
+        return False
+    if hostname.casefold() == "localhost" or hostname.casefold().endswith(".localhost"):
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except ValueError:
+        return False

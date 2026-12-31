@@ -23,6 +23,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 5 (current request sequence) — Frontend and Dashboard Completion — BLOCKED (local checks pass; authenticated end-to-end/live API workflows and standalone build remain NOT VERIFIED)
 - [x] Phase 6 (current request sequence) — Financial Research Report Generation — BLOCKED (local PDF/DOCX/XLSX generation, API, worker, and tests implemented; live PostgreSQL/R2 and authorized real-report validation NOT VERIFIED)
 - [x] Phase 7 (current request sequence) — MCP Server Production Implementation — BLOCKED (local official-SDK and mocked OAuth tests pass; live issuer, two independent external clients, and distributed rate limiting NOT VERIFIED)
+- [x] Phase 8 (current request sequence) — Security and Production Hardening — BLOCKED (cookie downgrade is now guarded and tested; unpatched moderate Pillow advisory and live production controls remain unresolved/unverified)
 - [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
 - [x] Phase 15 — Production Hardening and Operations — BLOCKED (local checks recorded; Python dependency audit and deployment/live-service checks unresolved)
 
@@ -1318,3 +1319,60 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Docker is unavailable in this environment; no container/deployment validation was run.
   - FINRAG is not production-ready.
 - **Next phase and prerequisites:** Stop at Phase 7. Configure a real standards-compliant OAuth issuer and staging deployment, test authorization discovery and consent/token lifecycle with two independent MCP clients, and validate tool permissions, tenant isolation, cancellation, revocation, provider failures, and report status against live PostgreSQL/Qdrant/NVIDIA services. Add distributed rate limiting and decide how MCP clients should securely retrieve report exports before production acceptance.
+
+## Phase 8 (current request sequence) — Security and Production Hardening
+
+- **Status:** BLOCKED — the repository review and lockfile SBOMs are complete, cookie configuration is hardened locally, but the upstream Pillow advisory and live production security controls remain unresolved/unverified.
+- **Implementation status:** Review/report, CycloneDX SBOM generation, and non-loopback cookie guard IMPLEMENTED. The Pillow advisory is not fixed because upstream lists no patched release.
+- **Features completed:**
+  - Reviewed authentication/session/CSRF/RBAC/tenant controls; API middleware, input limits, CORS, error handling, SQL and network sinks; upload/storage and parser boundaries; model/tool/evidence controls; secret handling; retention/audit/backup docs; dependency locks and deployment configuration.
+  - Produced a findings report that identifies affected files, severity, remediation, recommended verification, what was tested, and deployment blockers.
+  - Generated and structurally validated Python and Node CycloneDX 1.5 SBOMs from the lockfiles.
+  - Confirmed the repository's targeted dependency audits show no JavaScript advisories, one moderate Pillow advisory with no patched version listed, and an archived optional `langchain-community` dependency.
+  - Added `FINRAG_ENV` configuration and reject `SESSION_COOKIE_SECURE=false` unless the environment is development and the configured web origin is loopback. Updated the environment template to state that restriction.
+  - Confirmed current RAGAS 0.4.4 still depends on archived `langchain-community`; verified neither is in the default API runtime graph, preserving RAGAS as the optional evaluation extra.
+- **Important files created or modified:**
+  - `docs/PRODUCTION_SECURITY_REVIEW.md`
+  - `docs/sbom/finrag-python.cdx.json`
+  - `docs/sbom/finrag-node.cdx.json`
+  - `services/api/finrag_api/core/config.py`
+  - `services/api/tests/test_authentication.py`
+  - `.env.example`
+  - `checkpoints.md`
+- **Architecture decisions taken:**
+  - Do not claim production security based on static review or installed libraries; live deployment and adversarial acceptance remain gates.
+  - Do not claim the Pillow issue fixed: the advisory affects the locked version, lists no patched package release, and no direct FINRAG `ImageMath`/PIL use was found. Although an upstream source fix commit exists, do not pin an unreleased source build without production build verification. Keep it tracked and avoid introducing ImageMath operations on untrusted images.
+  - Treat `SESSION_COOKIE_SECURE=false` as local-only, checked by both explicit environment mode and loopback web origin. Do not rely on the sample `.env` alone to enforce production settings.
+  - Retain full lockfile component inventories for both ecosystems; regenerate from exact release locks as part of release provenance.
+- **Dependencies added or changed:** None. No advisory fix version was available for Pillow at review time; no arbitrary downgrade or unverified fork was introduced. RAGAS remains an optional evaluation extra, not a default API runtime dependency.
+- **Database migrations added:** None.
+- **Tests and validation executed:**
+  - `uv audit --locked`: **failed with 1 known advisory** (`GHSA-rr9w-vmjp-9cg9`, Pillow 13.0.0; no fix version listed) and reported `langchain-community` archived.
+  - `pnpm audit --audit-level moderate`: **no known vulnerabilities found**.
+  - Latest published RAGAS metadata check: version **0.4.4** still declares `langchain-community`; `uv tree --locked --package finrag-api` has neither package in the API runtime graph.
+  - `uv tree --locked --invert --package pillow` and `uv tree --locked --invert --package langchain-community`: dependency parent paths inspected.
+  - Tracked `.env` and `.env`-path history checks returned no matching tracked/history paths. The review agent's targeted credential-pattern scan found no obvious matches; it is not a comprehensive secret scanner.
+  - Cookie security regression: production/staging and non-loopback development configurations reject insecure cookies; local loopback development permits them; production settings emit `Secure` on access, refresh, and CSRF cookies.
+  - `uv run --all-packages pytest`: **215 passed, 2 skipped, 4 warnings** (217 collected). Two skipped cases are opt-in live NVIDIA tests; warnings are existing SQLite/Alembic expression-index reflection warnings. The authentication module includes cookie-mode rejection and production `Secure` attributes on all three cookies.
+  - `uv run --all-packages ruff check .`: passed; `uv run --all-packages ruff format --check services packages`: passed after import sorting.
+  - `uv run --all-packages mypy services packages`: passed; no issues in 186 source files.
+  - `uv run --all-packages python -m compileall -q services packages`: passed; `uv lock --check`: passed, 239 packages.
+  - `pnpm exec prettier --check docs/PRODUCTION_SECURITY_REVIEW.md checkpoints.md`: passed. `.env.example` is not a Prettier-supported file type.
+  - Python SBOM: **239 components, 538 dependency edges, 0 unresolved component references**.
+  - Node SBOM: **413 components, 874 dependency edges, 0 unresolved component references**.
+  - Both SBOM JSON documents parsed and required CycloneDX top-level fields/dependency references were checked. No independent CycloneDX schema/signature validation was run.
+  - No unit/integration suite or live service tests were run specifically for this review; no source behavior changed. Recommended regression tests and live validation gates are recorded in `docs/PRODUCTION_SECURITY_REVIEW.md`.
+- **Lint and type-check results:** Not run in this review because no application source changed. Documentation formatting is checked separately before completion.
+- **Build results:** Not run; no application build inputs changed.
+- **Security issues discovered:**
+  - MEDIUM conditional cookie misconfiguration was remediated in settings validation and covered by tests. Production deployments must configure `FINRAG_ENV=production` and keep `SESSION_COOKIE_SECURE=true`; remote web origins reject the insecure override even if the environment selector is omitted.
+  - MEDIUM upstream advisory: locked Pillow 13.0.0 is affected by GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940; advisory describes a local process crash for a narrow ImageMath condition, no patched version is listed, and direct application-level ImageMath use was not found.
+  - LOW maintenance risk: archived `langchain-community` is a transitive dependency of the optional RAGAS evaluation extra; the scan reported no known vulnerability for it.
+  - No confirmed critical/high vulnerability was identified by the read-only review. Do not equate this with a security certification.
+- **Known limitations and unresolved bugs:**
+  - Pillow advisory cannot be resolved in the locked package until an upstream patched release or a verified safe alternative is available. The project keeps it as an explicit release blocker.
+  - Pillow advisory cannot be upgraded to a fixed version based on the advisory data available on review date. Re-run the audit and verify upstream release before accepting.
+  - `uv audit` is experimental in the installed uv version; repeat in CI with maintained supported scanners. No dedicated full-history secret scanner or independent SBOM validator was run.
+  - Production HSTS/proxy settings, distributed rate limiting, live tenant denial, parser isolation, external model prompt injection, secure deletion across backups, user export, backup restoration, and Cloudflare egress/secret behavior remain NOT VERIFIED.
+  - Docker and production services were unavailable. FINRAG is not production-ready.
+- **Next phase and prerequisites:** Monitor/upgrade Pillow once upstream publishes a fixed version, reassess the RAGAS transitive dependency, and run the recommended tests in `docs/PRODUCTION_SECURITY_REVIEW.md` against staging Cloudflare, database, storage, identity, model, and MCP clients. Re-scan and regenerate SBOMs for the exact release artifacts before deployment.

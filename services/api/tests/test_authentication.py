@@ -2,7 +2,10 @@ import asyncio
 import importlib
 import sqlite3
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -14,6 +17,7 @@ from finrag_core.authentication.service import (
     AuthenticationService,
     InvalidCredentialsError,
     InvalidSessionError,
+    SessionCredentials,
 )
 from finrag_core.authentication.workspaces import (
     InsufficientWorkspaceRoleError,
@@ -39,6 +43,83 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 
 API_DIRECTORY = Path(__file__).resolve().parents[1]
 TOKEN_PEPPER = "test-authentication-token-pepper-is-long-enough"
+
+
+def test_insecure_session_cookies_are_restricted_to_loopback_development() -> None:
+    from finrag_api.core.config import Settings
+    from pydantic import ValidationError
+
+    def settings_for(
+        environment: Literal["development", "test", "staging", "production"],
+        origin: str,
+    ) -> Settings:
+        return Settings.model_validate(
+            {
+                "FINRAG_ENV": environment,
+                "FINRAG_WEB_ORIGIN": origin,
+                "SESSION_COOKIE_SECURE": False,
+            }
+        )
+
+    local_settings = Settings.model_validate(
+        {
+            "FINRAG_ENV": "development",
+            "FINRAG_WEB_ORIGIN": "http://localhost:3000",
+            "SESSION_COOKIE_SECURE": False,
+        }
+    )
+    assert local_settings.session_cookie_secure is False
+
+    rejected_settings: tuple[tuple[Literal["development", "staging", "production"], str], ...] = (
+        ("production", "https://finrag.example"),
+        ("staging", "https://staging.finrag.example"),
+        ("development", "https://finrag.example"),
+        ("development", "http://192.0.2.10:3000"),
+    )
+    for environment, origin in rejected_settings:
+        with pytest.raises(ValidationError, match="SESSION_COOKIE_SECURE=false"):
+            settings_for(environment, origin)
+
+    secure_production = Settings.model_validate(
+        {
+            "FINRAG_ENV": "production",
+            "FINRAG_WEB_ORIGIN": "https://finrag.example",
+            "SESSION_COOKIE_SECURE": True,
+        }
+    )
+    assert secure_production.session_cookie_secure is True
+
+
+def test_auth_cookies_are_secure_when_production_settings_are_secure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import Response
+    from finrag_api.api.v1 import auth as auth_api
+    from finrag_api.core.config import Settings
+
+    settings = Settings.model_validate(
+        {
+            "FINRAG_ENV": "production",
+            "FINRAG_WEB_ORIGIN": "https://finrag.example",
+            "SESSION_COOKIE_SECURE": True,
+        }
+    )
+    monkeypatch.setattr(auth_api, "get_settings", lambda: settings)
+    now = datetime.now(UTC)
+    credentials = SessionCredentials(
+        session_id=uuid4(),
+        access_token="access-token",
+        refresh_token="refresh-token",
+        csrf_token="csrf-token",
+        access_expires_at=now + timedelta(minutes=5),
+        expires_at=now + timedelta(days=1),
+    )
+    response = Response()
+    auth_api._set_auth_cookies(response, credentials)
+
+    cookie_headers = response.headers.getlist("set-cookie")
+    assert len(cookie_headers) == 3
+    assert all("secure" in cookie.lower() for cookie in cookie_headers)
 
 
 @pytest_asyncio.fixture
@@ -332,6 +413,7 @@ def test_auth_api_cookies_redaction_and_csrf(
     monkeypatch.setenv("AUTH_TOKEN_PEPPER", TOKEN_PEPPER)
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
     monkeypatch.setenv("FINRAG_WEB_ORIGIN", "http://localhost:3000")
+    monkeypatch.setenv("FINRAG_ENV", "development")
     config = Config(str(API_DIRECTORY / "alembic.ini"))
     command.upgrade(config, "head")
     with sqlite3.connect(database_path) as connection:
