@@ -1478,7 +1478,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 
 ## Cloudflare deployment follow-up — Phase 1 repository and access audit
 
-- **Status:** BLOCKED — repository/configuration audit is recorded; dashboard account-resource requests return 401/403.
+- **Status:** BLOCKED — repository/configuration audit is recorded; intended account, plan, Container inventory, and permissions are not fully verified.
 - **Scope:** Read-only inspection of repository/Git state, Phase 9 configuration, deployment scripts, current implementation/security/release evidence, and official Cloudflare documentation.
 - **Features completed:** Recorded current topology, tracked pre-existing changes, investigated the `deploy.ps1` save error against Git state, and documented current platform/pricing constraints.
 - **Important files created:** `docs/CLOUDFLARE_DEPLOYMENT_AUDIT.md`, `docs/CLOUDFLARE_DEPLOYMENT_PLAN.md`, `docs/CLOUDFLARE_DEPLOYMENT_BLOCKERS.md`.
@@ -1488,7 +1488,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Dependencies added or changed:** None.
 - **Database migrations added or run:** None.
 - **Tests/builds:** No application tests or builds rerun in this inspection-only phase. Prior Phase 10 evidence remains unchanged: 216 Python tests passed, 2 skipped, 4 warnings; Python dependency audit failed; Windows OpenNext build failed at symlink finalization; no Linux build or staging deployment passed.
-- **Browser:** User manually completed Cloudflare's security verification. The account home loaded, but Workers/Containers resource requests returned 401/403, preventing resource/permission inspection. No CAPTCHA or sensitive auth step was attempted or bypassed by the agent.
+- **Browser:** User manually completed Cloudflare's security verification. Workers & Pages displays “No projects found”; the Containers view has no populated resource inventory. Some account-specific requests returned 401/403/404 or aborted, so account selection, plan, Container resources, and permissions remain unverified. No CAPTCHA or sensitive auth step was attempted or bypassed by the agent.
 - **Security/cost blockers discovered:** Container deployment requires Workers Paid with a current $5/month account minimum plus metered usage; no paid resources were created. API Container currently starts with public internet access enabled. Worker bindings can be reached from Containers through outbound HTTP intercepts, but no direct Hyperdrive connection is implemented for Python SQLAlchemy/asyncpg.
 - **Known limitations:** Dashboard/account, plan, paid-resource approval, staging resources/secrets/domains, Linux build runner, actual Cloudflare deployment, model inference, product acceptance, observability, backup/restore, and rollback remain unverified.
-- **Next step:** User resolves the dashboard 401/403 resource-view issue manually and confirms the Workers/Containers pages load. Inspect only account/resource permissions first; present a concrete cost estimate and obtain approval before creating paid resources. Do not proceed to deployment until the blockers in `docs/CLOUDFLARE_DEPLOYMENT_BLOCKERS.md` are closed.
+- **Next step:** User confirms this is the intended Cloudflare account and manually verifies the plan and Containers inventory/permissions. Inspect account/resource permissions without creating anything; present a concrete cost estimate and obtain approval before creating paid resources. Do not proceed to deployment until the blockers in `docs/CLOUDFLARE_DEPLOYMENT_BLOCKERS.md` are closed.
