@@ -150,14 +150,14 @@ def _render_pdf(report: FinancialResearchReport) -> bytes:
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     page_object_ids: list[int] = []
     for page_index, page_lines in enumerate(pages):
-        content = ["BT", "/F1 10 Tf", "50 792 Td", "13 TL"]
+        pdf_commands = ["BT", "/F1 10 Tf", "50 792 Td", "13 TL"]
         for index, line in enumerate(page_lines):
             if index:
-                content.append("T*")
+                pdf_commands.append("T*")
             escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-            content.append(f"({escaped}) Tj")
-        content.append("ET")
-        content_bytes = ("\n".join(content)).encode("latin-1", "replace")
+            pdf_commands.append(f"({escaped}) Tj")
+        pdf_commands.append("ET")
+        content_bytes = ("\n".join(pdf_commands)).encode("latin-1", "replace")
         page_object_id = 4 + page_index * 2
         content_object_id = page_object_id + 1
         page_object_ids.append(page_object_id)
