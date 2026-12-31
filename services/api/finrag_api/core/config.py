@@ -78,6 +78,13 @@ class Settings(BaseSettings):
                 return value
         raise ValueError("DATABASE_URL must use PostgreSQL with the asyncpg driver")
 
+    @field_validator("auth_token_pepper", mode="before")
+    @classmethod
+    def normalize_auth_token_pepper(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        return value
+
     @field_validator("auth_token_pepper")
     @classmethod
     def validate_auth_token_pepper(cls, value: SecretStr | None) -> SecretStr | None:

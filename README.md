@@ -62,7 +62,7 @@ uv sync --all-packages
 pnpm install --frozen-lockfile
 ```
 
-Configure `NVIDIA_API_KEY` and `NVIDIA_MODEL` in `.env` before making live model calls. Never commit `.env` or expose the key in browser code.
+Configure `NVIDIA_PRIMARY_API_KEY` and `NVIDIA_PRIMARY_MODEL` in `.env` before making live chat-model calls. The current default model is `qwen/qwen4-35b-a3b`; the NVIDIA endpoint is `https://integrate.api.nvidia.com/v1`. Never commit `.env` or expose API keys in browser code.
 
 ## Local infrastructure and container images
 
