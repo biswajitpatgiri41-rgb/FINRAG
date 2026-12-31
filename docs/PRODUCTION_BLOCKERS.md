@@ -1,0 +1,54 @@
+# FINRAG Production Blockers
+
+**As of:** 2026-12-31
+**Release decision:** **BLOCKED — DO NOT DEPLOY AS A PRODUCTION FINANCIAL
+RESEARCH PRODUCT**
+
+| ID   | Priority | Status      | Blocker and evidence                                                                                                                                                                                                                                            | Exit condition                                                                                                                                                         |
+| ---- | -------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B-01 | P0       | NOT_STARTED | **No complete research API.** `main.py` mounts auth, documents, providers and usage only; chat/research/report modules are placeholders. No full document-to-cited-answer route exists.                                                                         | Implement and integration-test authorized conversation, retrieval, deterministic analysis, evidence verification, streaming and report workflow.                       |
+| B-02 | P0       | BLOCKED     | **MCP research services are not composed.** API startup sets DB/auth/document services but not `MCPRuntime.tool_registry`; seven tools are discoverable, but research calls return an explicit service-unavailable error.                                       | Wire the same production core services used by the API and test the intended external client against staging.                                                          |
+| B-03 | P0       | BLOCKED     | **Document formats accepted but not processed.** Upload accepts PDF, CSV, XLSX, DOCX, TXT and Markdown; current worker claims PDF ingestion only.                                                                                                               | Implement extraction for each accepted format or stop accepting formats until supported; prove every upload reaches a terminal state.                                  |
+| B-04 | P0       | NOT_STARTED | **No Cloudflare deployment configuration.** No Wrangler, OpenNext/vinext, R2/Queue/Hyperdrive binding or Cloudflare CI/deploy workflow exists. Local Compose is not a Cloudflare deployment.                                                                    | Approve a topology; configure and deploy Workers/Containers and required bindings to staging; pass preview and rollback gates.                                         |
+| B-05 | P0       | NOT_STARTED | **Document storage is local filesystem only.** API and worker use `LocalDocumentStorage`; ephemeral or horizontally scaled Cloudflare instances cannot share this as durable private storage.                                                                   | Implement a private R2 adapter/authorized gateway and verify checksum, access control, retry and deletion lifecycle.                                                   |
+| B-06 | P1       | BLOCKED     | **MCP OAuth/client onboarding absent.** Current Streamable HTTP authentication is FINRAG session bearer auth, not OAuth; no client registration, consent or tool-scoped OAuth credentials.                                                                      | Implement standards-compliant OAuth if third-party hosted clients are in scope, or explicitly restrict/document supported clients and deployment boundary.             |
+| B-07 | P1       | BLOCKED     | **Worker crash recovery is incomplete.** DB-polled jobs can remain running after abrupt worker termination; automatic stale-job lease recovery is not implemented.                                                                                              | Add leases/heartbeats/stale recovery and a Cloudflare-compatible queue/long-running-work strategy; test crash/retry/DLQ.                                               |
+| B-08 | P1       | BLOCKED     | **Python dependency audit fails.** `uv audit --locked` reports Pillow 13.0.0 `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` with no fix and archived optional `langchain-community`. CI is fail-closed.                                                              | Upgrade/replace when possible or obtain explicit time-bounded risk acceptance; reassess archived dependency and achieve an approved CI gate.                           |
+| B-09 | P1       | BLOCKED     | **Conditional database TLS gap.** Settings accept PostgreSQL DSNs without requiring certificate-verified TLS. No production DSN was inspected, so impact depends on deployment connection settings.                                                             | Enforce/validate TLS for remote DB and test certificate rejection using the actual staging connection path.                                                            |
+| B-10 | P1       | BLOCKED     | **Distributed abuse controls absent.** API rate limiting is process-local, not a shared multi-replica policy.                                                                                                                                                   | Apply edge and application shared limits to auth, uploads, research and MCP; verify across replicas and proxy trust.                                                   |
+| B-11 | P1       | NOT_STARTED | **Cloudflare data/service fit is unproven.** No tested topology for PostgreSQL, Qdrant/Vectorize, R2, SMTP, telemetry, secrets or worker dispatch; Python Workers use Pyodide and ephemeral storage and are not assumed compatible with the full CPython stack. | Prove paid Container/runtime/package compatibility, private connectivity, resource sizing, limits, lifecycle, cost and data residency.                                 |
+| B-12 | P1       | NOT_STARTED | **Live Qwen behavior is unverified.** NVIDIA documents Qwen chat-completions, SSE, tool definitions and response formats; FINRAG tests are mocked and the live test was skipped. No API chat route invokes the provider.                                        | With approved credentials/budget, run minimal normal, streaming, tool-call, timeout/error and usage probes against the exact configured Qwen model and record results. |
+| B-13 | P1       | BLOCKED     | **Chat and embedding secret names diverge.** Chat config now uses `NVIDIA_PRIMARY_API_KEY`; worker NVIDIA embeddings still require `NVIDIA_API_KEY`, absent from the changed `.env.example`.                                                                    | Reconcile names without accidentally reusing chat credentials; add typed startup validation and provider-specific tests/documentation.                                 |
+| B-14 | P1       | BLOCKED     | **Production quality evidence is inadequate.** Synthetic BM25 run has three labeled queries and three chunks; dense, hybrid, reranking, verification, agentic and answer-quality arms are not run.                                                              | Build representative licensed/authorized corpus, run all arms against live staging services, establish target thresholds and answer/citation evaluation.               |
+| B-15 | P1       | BLOCKED     | **No live PostgreSQL, Qdrant, SMTP, OCR/Docling, OTLP, or deployment validation.** SQLite/mocks do not establish production driver, locking, provider, parser, telemetry or recovery behavior.                                                                  | Run integration and recovery suite in staging and record exact service versions/results.                                                                               |
+| B-16 | P2       | BLOCKED     | **Frontend release gate is incomplete.** No frontend interaction/E2E suite; local Windows Next standalone tracing fails at symlink creation (`EPERM`).                                                                                                          | Add Playwright tests and verify production build/preview on Linux and the selected Workers adapter.                                                                    |
+| B-17 | P2       | BLOCKED     | **Python format check fails in current dirty working tree.** `ruff check` passes but `ruff format --check` identifies two existing modified source files (`test_providers.py:499`, API `main.py:68`). Audit did not edit source.                                | Format/review those changes and make the format CI check pass before merging the current working tree.                                                                 |
+| B-18 | P2       | NOT_STARTED | **Operational recovery and deletion scope unverified.** No Cloudflare backup/restore, failover, retention propagation across originals/vectors/logs/backups, or rollback drill.                                                                                 | Define and pass RPO/RTO, restore, purge, incident and rollback exercises.                                                                                              |
+
+## Secret handling note
+
+The ignored local `.env` is not tracked and contains a configured NVIDIA primary
+credential. Its value was not opened, copied, logged, or included in the audit.
+Cloudflare deployment must use Cloudflare secret bindings (or an approved
+Secrets Store integration), not Git, Worker `vars`, frontend build arguments,
+logs, traces, or MCP outputs. Rotate the key if it was exposed outside the
+trusted local environment.
+
+## Validation snapshot
+
+- Python: **137 passed, 1 skipped, 4 warnings**; the live NVIDIA test was
+  skipped.
+- Python Ruff lint, mypy, and compileall: passed. Ruff formatting: failed for
+  two uncommitted files.
+- Frontend ESLint, TypeScript, and Prettier: passed.
+- JavaScript audit and `uv lock --check`: passed.
+- Python `uv audit --locked`: failed on the reported Pillow advisory and
+  archived `langchain-community`.
+- `pnpm build`: failed in Windows standalone tracing with `EPERM` symlink
+  creation after compile/static generation.
+- Docker, Cloudflare, PostgreSQL, Qdrant, SMTP, OCR, telemetry, live NVIDIA,
+  deployed MCP, and end-to-end research workflow: not tested.
+
+See [`PRODUCTION_READINESS_AUDIT.md`](./PRODUCTION_READINESS_AUDIT.md) for
+evidence and [`PRODUCTION_IMPLEMENTATION_ROADMAP.md`](./PRODUCTION_IMPLEMENTATION_ROADMAP.md)
+for sequenced acceptance gates.

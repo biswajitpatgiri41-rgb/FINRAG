@@ -940,3 +940,47 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Full viewport/overflow checks and authenticated workspace switching were not exercised. The browser check confirmed the listed disclosure and collapse behaviors only.
   - Linux standalone build remains unverified; the local Windows standalone build limitation persists.
 - **Next phase and prerequisites:** No unrelated phase was started. Verify the standalone production build on Linux and exercise authenticated workspace switching/overflow against a running API.
+
+## Phase 0 - Complete Engineering Audit for Cloudflare
+
+- **Status:** TESTED (repository inspection and local checks completed; Cloudflare/live-service deployment remains NOT VERIFIED; production readiness remains NO).
+- **Scope:** Read-only source/configuration audit plus documentation deliverables for Cloudflare production planning. No application source code was changed.
+- **Features completed:**
+  - Audited current API route registration, worker behavior, shared-core capabilities, MCP runtime wiring, frontend/API boundaries, migrations, tests, package manifests, CI, Dockerfiles and Compose.
+  - Checked Qwen4-35B-A3B vendor API documentation for chat, streaming, tool definitions, structured output and optional usage reporting. No live provider request was made.
+  - Created `docs/PRODUCTION_READINESS_AUDIT.md`, `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md`, and `docs/PRODUCTION_BLOCKERS.md`.
+  - Ran the synthetic BM25 dataset runner; only the documented small local BM25 arm was measured. Other arms and generated-answer quality were not tested.
+- **Important files created or modified:**
+  - `docs/PRODUCTION_READINESS_AUDIT.md`
+  - `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md`
+  - `docs/PRODUCTION_BLOCKERS.md`
+  - `evaluation_reports/synthetic_golden_bm25.json` (refreshed measured timestamp/latency output)
+  - `checkpoints.md`
+- **Architecture decisions:** No deployment or source architecture changes were made. The audit recommends evaluating OpenNext against the current Next.js app and separately running the Cloudflare-recommended vinext compatibility check; use Cloudflare Containers as a candidate for the existing CPython service stack, with private durable storage and a designed job/queue lifecycle. These are recommendations, not selected or deployed architecture.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None. Current Alembic history has one head, `9a6d2c1f4b83`; live PostgreSQL migration execution was not performed.
+- **Tests and validation executed:**
+  - `uv run pytest` — **137 passed, 1 skipped, 4 warnings**. The live NVIDIA test is opt-in and was skipped.
+  - `uv run ruff check .` — passed.
+  - `uv run ruff format --check services packages` — **failed** for two pre-existing uncommitted source files: `packages/finrag_core/tests/test_providers.py:499` and `services/api/finrag_api/main.py:68`. No source formatting was changed in this audit.
+  - `uv run mypy services packages` — passed; no issues in 165 source files.
+  - `uv run python -m compileall -q services packages` — passed.
+  - `pnpm lint`, `pnpm typecheck`, `pnpm exec prettier --check .` — passed.
+  - `uv lock --check` — passed; 233 packages resolved. `pnpm audit --audit-level moderate` — passed with no known vulnerabilities.
+  - `uv audit --locked` — **failed** on Pillow 13.0.0 advisory `GHSA-rr9w-vmjp-9cg9` with no fix version and archived `langchain-community` in the optional dependency graph.
+  - `pnpm build` — **failed** at Windows Next standalone tracing with `EPERM` creating symlinks, after compilation and generation of 14 static routes.
+  - `uv run --package finrag-core python -m finrag_core.evaluation.run_dataset` — measured synthetic BM25: 3 labeled queries/4 evaluated cases, Recall@10 1.0, MRR 0.833, evidence-sufficiency accuracy 1.0. Dense/hybrid/reranking/verification/agentic and answer-quality arms were not run.
+  - Docker and Cloudflare deployment — not run; Docker CLI and Cloudflare deployment configuration/account were unavailable.
+- **Lint and type-check results:** Ruff lint, mypy, Python compile, frontend lint, TypeScript and Prettier passed. Ruff format check did not pass because of the two already-dirty source files listed above.
+- **Build results:** Frontend optimized compile and static route generation completed, but standalone build finalization failed with Windows symlink `EPERM`. Linux and Cloudflare builds remain unverified.
+- **Security issues discovered:**
+  - Security review found one conditional MEDIUM finding: remote PostgreSQL connections are not required by configuration to use certificate-verified TLS (`services/api/finrag_api/core/config.py:51-58`; `packages/finrag_core/src/finrag_core/persistence/database.py:23-24`). The actual production DSN was not inspected.
+  - The API rate limiter is process-local; workspace checks are application-level and PostgreSQL RLS is absent. These are documented production gaps; no cross-tenant exploit was confirmed in reviewed paths.
+  - The ignored local `.env` contains a configured NVIDIA primary secret; its value was not read or exposed. Deployment secrets must be installed as Cloudflare secrets.
+- **Known limitations and unresolved bugs:**
+  - No research/chat/report API composition; no MCP research tool registry in API startup; no OAuth/client consent.
+  - Worker extraction remains PDF-only even though uploads accept more formats; local storage has no R2 adapter; stale running jobs lack automatic lease recovery.
+  - `NVIDIA_PRIMARY_API_KEY` chat configuration is not reconciled with worker embeddings reading `NVIDIA_API_KEY`; `.env.example` now omits the latter.
+  - No Cloudflare deployment files, bindings, staging validation, actual R2/managed database/vector/queue integration, or production workflow test.
+  - Local synthetic benchmark and mocked tests do not establish retrieval quality, Qwen live behavior, or production SLOs.
+- **Next phase and prerequisites:** Follow `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md` in order. Select a Cloudflare topology/account, close P0 product composition and storage/worker blockers, resolve security/dependency gates, then validate the full workflow on staging. FINRAG remains not production-ready.
