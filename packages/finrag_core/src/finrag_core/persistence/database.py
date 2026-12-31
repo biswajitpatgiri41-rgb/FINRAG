@@ -1,8 +1,10 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -14,6 +16,33 @@ from sqlalchemy.ext.asyncio import (
 logger = logging.getLogger(__name__)
 
 
+def _database_connect_args(database_url: str) -> dict[str, object]:
+    connect_args: dict[str, object] = {"timeout": 10}
+    url = make_url(database_url)
+    if url.get_backend_name() != "postgresql":
+        return connect_args
+
+    host = url.host
+    if host is None:
+        raise ValueError("PostgreSQL DATABASE_URL must specify an explicit host")
+    normalized_host = host.rstrip(".").casefold()
+    try:
+        is_loopback = ip_address(normalized_host).is_loopback
+    except ValueError:
+        is_loopback = normalized_host == "localhost" or normalized_host.endswith(".localhost")
+    if is_loopback:
+        return connect_args
+
+    sslmode = url.query.get("sslmode")
+    if sslmode is not None:
+        if not isinstance(sslmode, str) or sslmode.casefold() != "verify-full":
+            raise ValueError("Remote PostgreSQL connections require sslmode=verify-full")
+        return connect_args
+
+    connect_args["ssl"] = "verify-full"
+    return connect_args
+
+
 class DatabaseUnavailableError(RuntimeError):
     """Raised when the database cannot complete a health check."""
 
@@ -21,7 +50,7 @@ class DatabaseUnavailableError(RuntimeError):
 class Database:
     def __init__(self, database_url: str) -> None:
         self.engine: AsyncEngine = create_async_engine(
-            database_url, pool_pre_ping=True, connect_args={"timeout": 10}
+            database_url, pool_pre_ping=True, connect_args=_database_connect_args(database_url)
         )
         self.session_factory = async_sessionmaker(
             self.engine, class_=AsyncSession, expire_on_commit=False

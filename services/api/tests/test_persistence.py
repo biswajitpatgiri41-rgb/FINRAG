@@ -11,7 +11,7 @@ from finrag_core.persistence.credentials import (
     hash_mcp_access_credential,
     verify_mcp_access_credential,
 )
-from finrag_core.persistence.database import Database
+from finrag_core.persistence.database import Database, _database_connect_args
 from finrag_core.persistence.models import (
     Base,
     Document,
@@ -40,6 +40,45 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.schema import CreateTable
 
 API_DIRECTORY = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    ("database_url", "expected"),
+    [
+        ("sqlite+aiosqlite:///local.db", {"timeout": 10}),
+        ("postgresql+asyncpg://user:pass@localhost/finrag", {"timeout": 10}),
+        ("postgresql+asyncpg://user:pass@127.0.0.1/finrag", {"timeout": 10}),
+        ("postgresql+asyncpg://user:pass@[::1]/finrag", {"timeout": 10}),
+        (
+            "postgresql+asyncpg://user:pass@db.example/finrag",
+            {"timeout": 10, "ssl": "verify-full"},
+        ),
+        (
+            "postgresql+asyncpg://user:pass@db.example/finrag?sslmode=verify-full",
+            {"timeout": 10},
+        ),
+    ],
+)
+def test_database_connection_requires_verified_tls_for_remote_postgres(
+    database_url: str, expected: dict[str, object]
+) -> None:
+    assert _database_connect_args(database_url) == expected
+
+
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "postgresql+asyncpg:///finrag",
+        "postgresql+asyncpg://user:pass@db.example/finrag?sslmode=require",
+        "postgresql+asyncpg://user:pass@db.example/finrag?sslmode=verify-ca",
+        "postgresql+asyncpg://user:pass@db.example/finrag?sslmode=disable",
+    ],
+)
+def test_database_rejects_remote_postgres_without_full_certificate_validation(
+    database_url: str,
+) -> None:
+    with pytest.raises(ValueError, match="host|sslmode=verify-full"):
+        _database_connect_args(database_url)
 
 
 @pytest_asyncio.fixture

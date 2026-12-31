@@ -52,6 +52,16 @@ health check and reports HTTP 503 when the database is missing or unavailable.
 Repositories and service functions own application queries; API routes must
 not issue SQL directly.
 
+Remote PostgreSQL connections require certificate- and hostname-verified TLS
+(`sslmode=verify-full` through asyncpg). The engine applies that mode when the
+URL does not already specify it and rejects weaker remote `sslmode` settings.
+Explicit loopback hosts (`localhost`, loopback IPs, and `*.localhost`) remain
+available for local development. PostgreSQL URLs must specify a host so an
+implicit environment-selected remote host cannot bypass the TLS policy. The
+system trust store is used unless the database URL supplies an appropriate
+verified root certificate configuration. A live staging handshake still must
+be tested.
+
 The migration entry point is `services/api/alembic.ini`:
 
 ```powershell

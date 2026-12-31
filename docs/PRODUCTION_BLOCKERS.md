@@ -14,7 +14,7 @@ RESEARCH PRODUCT**
 | B-06 | P1       | BLOCKED     | **MCP OAuth/client onboarding absent.** Current Streamable HTTP authentication is FINRAG session bearer auth, not OAuth; no client registration, consent or tool-scoped OAuth credentials.                                                                      | Implement standards-compliant OAuth if third-party hosted clients are in scope, or explicitly restrict/document supported clients and deployment boundary.             |
 | B-07 | P1       | BLOCKED     | **Worker crash recovery is incomplete.** DB-polled jobs can remain running after abrupt worker termination; automatic stale-job lease recovery is not implemented.                                                                                              | Add leases/heartbeats/stale recovery and a Cloudflare-compatible queue/long-running-work strategy; test crash/retry/DLQ.                                               |
 | B-08 | P1       | BLOCKED     | **Python dependency audit fails.** `uv audit --locked` reports Pillow 13.0.0 `GHSA-rr9w-vmjp-9cg9` / `CVE-2026-137940` with no fix and archived optional `langchain-community`. CI is fail-closed.                                                              | Upgrade/replace when possible or obtain explicit time-bounded risk acceptance; reassess archived dependency and achieve an approved CI gate.                           |
-| B-09 | P1       | BLOCKED     | **Conditional database TLS gap.** Settings accept PostgreSQL DSNs without requiring certificate-verified TLS. No production DSN was inspected, so impact depends on deployment connection settings.                                                             | Enforce/validate TLS for remote DB and test certificate rejection using the actual staging connection path.                                                            |
+| B-09 | P1       | IMPLEMENTED | **Remote PostgreSQL TLS policy added.** Remote DSNs now use certificate/hostname-verified TLS; weaker modes and hostless DSNs are rejected. The actual production DSN and live staging handshake remain unverified.                                             | Run a staging PostgreSQL TLS handshake, confirm the expected CA/hostname, and verify an untrusted certificate is rejected.                                             |
 | B-10 | P1       | BLOCKED     | **Distributed abuse controls absent.** API rate limiting is process-local, not a shared multi-replica policy.                                                                                                                                                   | Apply edge and application shared limits to auth, uploads, research and MCP; verify across replicas and proxy trust.                                                   |
 | B-11 | P1       | NOT_STARTED | **Cloudflare data/service fit is unproven.** No tested topology for PostgreSQL, Qdrant/Vectorize, R2, SMTP, telemetry, secrets or worker dispatch; Python Workers use Pyodide and ephemeral storage and are not assumed compatible with the full CPython stack. | Prove paid Container/runtime/package compatibility, private connectivity, resource sizing, limits, lifecycle, cost and data residency.                                 |
 | B-12 | P1       | NOT_STARTED | **Live Qwen behavior is unverified.** NVIDIA documents Qwen chat-completions, SSE, tool definitions and response formats; FINRAG tests are mocked and the live test was skipped. No API chat route invokes the provider.                                        | With approved credentials/budget, run minimal normal, streaming, tool-call, timeout/error and usage probes against the exact configured Qwen model and record results. |
@@ -48,6 +48,19 @@ trusted local environment.
   creation after compile/static generation.
 - Docker, Cloudflare, PostgreSQL, Qdrant, SMTP, OCR, telemetry, live NVIDIA,
   deployed MCP, and end-to-end research workflow: not tested.
+
+### TLS security follow-up
+
+User-authorized fix applied to `packages/finrag_core/src/finrag_core/persistence/database.py`:
+remote PostgreSQL uses asyncpg `verify-full`; explicit weaker modes and
+hostless PostgreSQL URLs fail closed. Loopback local development and SQLite
+remain supported. Unit tests cover URL classification and rejection behavior.
+No live database certificate handshake was performed.
+
+Post-fix local validation: `uv run pytest` — 147 passed, 1 skipped, 4 warnings;
+Ruff lint, mypy, and compileall passed. Full Ruff formatting remains blocked
+only by two pre-existing working-tree files; targeted formatting for the
+changed Python files passed. Live PostgreSQL TLS validation remains required.
 
 See [`PRODUCTION_READINESS_AUDIT.md`](./PRODUCTION_READINESS_AUDIT.md) for
 evidence and [`PRODUCTION_IMPLEMENTATION_ROADMAP.md`](./PRODUCTION_IMPLEMENTATION_ROADMAP.md)

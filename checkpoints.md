@@ -974,7 +974,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - **Lint and type-check results:** Ruff lint, mypy, Python compile, frontend lint, TypeScript and Prettier passed. Ruff format check did not pass because of the two already-dirty source files listed above.
 - **Build results:** Frontend optimized compile and static route generation completed, but standalone build finalization failed with Windows symlink `EPERM`. Linux and Cloudflare builds remain unverified.
 - **Security issues discovered:**
-  - Security review found one conditional MEDIUM finding: remote PostgreSQL connections are not required by configuration to use certificate-verified TLS (`services/api/finrag_api/core/config.py:51-58`; `packages/finrag_core/src/finrag_core/persistence/database.py:23-24`). The actual production DSN was not inspected.
+  - Security review found one conditional MEDIUM finding: remote PostgreSQL connections were not required to use certificate-verified TLS. After the user's separate “Fix all issues” authorization, `Database` now enforces asyncpg `verify-full` for remote DSNs and rejects weaker modes/hostless PostgreSQL URLs. Loopback development is retained. Unit tests cover the policy; no live staging TLS handshake or production DSN was available.
   - The API rate limiter is process-local; workspace checks are application-level and PostgreSQL RLS is absent. These are documented production gaps; no cross-tenant exploit was confirmed in reviewed paths.
   - The ignored local `.env` contains a configured NVIDIA primary secret; its value was not read or exposed. Deployment secrets must be installed as Cloudflare secrets.
 - **Known limitations and unresolved bugs:**
@@ -984,3 +984,18 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - No Cloudflare deployment files, bindings, staging validation, actual R2/managed database/vector/queue integration, or production workflow test.
   - Local synthetic benchmark and mocked tests do not establish retrieval quality, Qwen live behavior, or production SLOs.
 - **Next phase and prerequisites:** Follow `docs/PRODUCTION_IMPLEMENTATION_ROADMAP.md` in order. Select a Cloudflare topology/account, close P0 product composition and storage/worker blockers, resolve security/dependency gates, then validate the full workflow on staging. FINRAG remains not production-ready.
+
+## Phase 0 Security Follow-up — Enforcing PostgreSQL TLS
+
+- **Status:** IMPLEMENTED; local tests passed. Live staging PostgreSQL certificate validation remains NOT VERIFIED.
+- **Features completed:** Remote PostgreSQL connections use certificate- and hostname-verified TLS. Weaker remote `sslmode` values and PostgreSQL URLs without an explicit host fail closed. SQLite and explicit loopback development connections remain supported.
+- **Important files modified:** `packages/finrag_core/src/finrag_core/persistence/database.py`, `services/api/tests/test_persistence.py`, `docs/DATABASE_DESIGN.md`, `docs/PRODUCTION_READINESS_AUDIT.md`, `docs/PRODUCTION_BLOCKERS.md`, `checkpoints.md`.
+- **Architecture decisions:** Enforce the policy at shared database engine construction, not in an API-only route, so all service consumers use the same TLS rules.
+- **Dependencies added or changed:** None.
+- **Database migrations added:** None.
+- **Tests and validation executed:** `uv run pytest` — **147 passed, 1 skipped, 4 warnings** (148 collected); focused persistence tests — **18 passed, 3 warnings**. `uv run ruff check .`, `uv run mypy services packages` (165 source files), and `uv run python -m compileall -q services packages` passed. Targeted Ruff format checks, Markdown Prettier checks, and `git diff --check` passed.
+- **Lint and type-check results:** Ruff lint and mypy passed. Whole-repository Ruff format check still fails for pre-existing changes at `packages/finrag_core/tests/test_providers.py:499` and `services/api/finrag_api/main.py:68`; the TLS files themselves pass targeted formatting.
+- **Build results:** No frontend or deployment build was needed for this backend configuration change.
+- **Security issues discovered:** The conditional remote-PostgreSQL TLS finding is remediated in code. The actual production DSN and a staging handshake, including rejection of an untrusted certificate, remain unverified.
+- **Known limitations and unresolved bugs:** No live PostgreSQL driver/CA/hostname validation was possible; deployment must confirm trust-store and certificate behavior against the actual managed database endpoint.
+- **Next phase and prerequisites:** Before production use, run the staging TLS handshake against the chosen Cloudflare-to-PostgreSQL path and verify valid-certificate acceptance and invalid-certificate rejection. FINRAG remains not production-ready.

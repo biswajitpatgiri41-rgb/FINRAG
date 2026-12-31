@@ -204,14 +204,14 @@ Expected platform decisions and requirements:
 
 ## Security findings
 
-| #   | Severity | Evidence                                                                                                             | Finding                                                                                                                                                                                                                           | Confidence |
-| --- | -------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1   | MEDIUM   | `services/api/finrag_api/core/config.py:51-58`; `packages/finrag_core/src/finrag_core/persistence/database.py:23-24` | PostgreSQL DSN validation does not require certificate-verified TLS. A remote production DSN without TLS could expose credentials/data to network interception. Conditional: the actual deployment DSN/network was not inspected. | 8/10       |
+| #   | Severity                    | Evidence                                                       | Finding                                                                                                                                                                                                                                | Confidence |
+| --- | --------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1   | MEDIUM (remediated in code) | `packages/finrag_core/src/finrag_core/persistence/database.py` | Remote PostgreSQL connections now require `sslmode=verify-full`; weaker modes and hostless DSNs are rejected. Loopback-only development remains allowed. The actual deployment DSN and a live certificate handshake remain unverified. | 8/10       |
 
-This is a conditional deployment-sensitive security finding, not evidence that
-the current local `.env` or a production database connection is actually
-unencrypted. Add explicit TLS enforcement/configuration and test certificate
-validation before production.
+The finding was conditional: no production DSN was inspected, so it was not
+evidence that a production connection was actually unencrypted. The code fix
+and configuration tests close the unsafe-DSN path; the staging certificate
+handshake remains a release gate.
 
 Other important controls and gaps: application-layer workspace authorization
 exists, but database RLS is absent; the default rate limiter is process-local;
@@ -229,6 +229,7 @@ exploitable vulnerabilities from this review.
 | `uv run ruff format --check services packages`     | **Failed**: two pre-existing uncommitted files need formatting: `packages/finrag_core/tests/test_providers.py:499` and `services/api/finrag_api/main.py:68`. No source was changed to conceal this result.                                                                                                      |
 | `uv run mypy services packages`                    | Passed; no issues in 165 source files.                                                                                                                                                                                                                                                                          |
 | `uv run python -m compileall -q services packages` | Passed (included in the successful type-check command sequence).                                                                                                                                                                                                                                                |
+| Focused database TLS policy tests                  | Added after the initial audit; results are recorded in the follow-up validation below.                                                                                                                                                                                                                          |
 | `pnpm lint`                                        | Passed.                                                                                                                                                                                                                                                                                                         |
 | `pnpm typecheck`                                   | Passed.                                                                                                                                                                                                                                                                                                         |
 | `pnpm exec prettier --check .`                     | Passed.                                                                                                                                                                                                                                                                                                         |
@@ -244,6 +245,28 @@ exploitable vulnerabilities from this review.
 run; it remains a synthetic, local BM25 result. The earlier
 `FINAL_IMPLEMENTATION_REPORT.md` records a 2026-12-30 test count; the current
 audit's 2026-12-31 full-suite count is authoritative for this run.
+
+### Security follow-up
+
+After the user selected “Fix all issues,” `Database` now applies asyncpg
+`ssl="verify-full"` to remote PostgreSQL URLs, accepts only the equivalent
+explicit `sslmode=verify-full`, rejects weaker remote modes and hostless
+PostgreSQL URLs, and preserves explicit loopback development connections.
+Focused tests cover SQLite, hostname, IPv4/IPv6 loopback, remote DNS, explicit
+verified mode, weaker TLS modes and missing host. No source was changed before
+this separate follow-up authorization; the rest of the pre-existing working
+tree remains untouched. Remote certificate/trust-store behavior still needs a
+live staging connection.
+
+Post-fix validation:
+
+- `uv run pytest` — **147 passed, 1 skipped, 4 warnings** (148 collected).
+- `uv run ruff check .` — passed.
+- `uv run mypy services packages` — passed; no issues in 165 source files.
+- `uv run python -m compileall -q services packages` — passed.
+- The repository format check still fails only on the two pre-existing files
+  listed above; both changed Python files pass targeted Ruff format checks.
+- Prettier checks for the updated Markdown and `git diff --check` — passed.
 
 ## Remaining work estimate
 
