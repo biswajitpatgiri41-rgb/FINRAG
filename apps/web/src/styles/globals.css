@@ -2435,6 +2435,64 @@ code,
   color: var(--muted);
 }
 
+.report-create-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+}
+
+.report-create-form > label {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.report-create-form select {
+  min-height: 39px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule-dark);
+  border-radius: 4px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+}
+
+.report-create-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.report-create-form fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report-create-form > button,
+.report-create-form > .inline-alert {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.report-list__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
 .conversation-list li,
 .report-list li {
   display: flex;
@@ -2682,6 +2740,14 @@ code,
 }
 
 @media (max-width: 540px) {
+  .report-create-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-list__actions {
+    justify-content: flex-start;
+  }
+
   .chat-transcript {
     max-height: 62dvh;
     padding: 13px;

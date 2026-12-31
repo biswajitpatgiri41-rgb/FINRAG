@@ -21,6 +21,7 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
 - [x] Phase 12 — Streamable HTTP and STDIO MCP Server — BLOCKED (official SDK in-process client test passed; OAuth and production research-service composition remain unavailable)
 - [x] Phase 13 — Dashboard Workspace and Research UI — IMPLEMENTED (lint/type-check/format passed; standalone production build BLOCKED on Windows symlink permission; live API integration NOT VERIFIED)
 - [x] Phase 5 (current request sequence) — Frontend and Dashboard Completion — BLOCKED (local checks pass; authenticated end-to-end/live API workflows and standalone build remain NOT VERIFIED)
+- [x] Phase 6 (current request sequence) — Financial Research Report Generation — BLOCKED (local PDF/DOCX/XLSX generation, API, worker, and tests implemented; live PostgreSQL/R2 and authorized real-report validation NOT VERIFIED)
 - [x] Phase 14 — Evaluation, Observability and Cost Tracking — TESTED (offline BM25 and deterministic metrics; live evaluation arms NOT VERIFIED)
 - [x] Phase 15 — Production Hardening and Operations — BLOCKED (local checks recorded; Python dependency audit and deployment/live-service checks unresolved)
 
@@ -1205,3 +1206,63 @@ Status values: `NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `BLOCKED`.
   - Browser smoke testing covered only the unauthenticated login page at a mobile viewport. Authenticated desktop/tablet/mobile flows remain NOT VERIFIED.
   - The standalone production build remains blocked by local Windows symlink permissions; retry in a supported build environment before release.
 - **Next phase and prerequisites:** No next phase started. Configure an authenticated staging API backed by PostgreSQL, Qdrant, embeddings, and NVIDIA; validate the real user flow at desktop/mobile sizes, and run standalone build/package validation in an environment that permits required symlinks. Implement backend contracts first for profile editing, model administration, MCP credentials, and persisted reports if those capabilities are required.
+
+## Phase 6 (current request sequence) — Financial Research Report Generation
+
+- **Status:** BLOCKED — implementation and offline validation are complete, but live infrastructure and real-document acceptance criteria could not be exercised.
+- **Current implementation status:** IMPLEMENTED locally; report builder, export formats, job lifecycle, authenticated API routes, and dashboard integration are present. Do not claim production readiness.
+- **Features completed:**
+  - Added typed report request, report, citation, financial-fact, calculation-input, export-status, and job-status contracts.
+  - Added report assembly from an immutable snapshot of the completed conversation answer and that research turn's tool executions. The builder uses verified citations and persisted deterministic financial calculation audits; it does not rerun an LLM or calculate missing values.
+  - Added PDF, DOCX, and XLSX renderers with generation timestamp, source document/version/page/section/chunk/hash provenance, evidence excerpts, financial units/periods, formulas, and calculation inputs.
+  - XLSX writes reported values/formulas as text to avoid formula injection and preserve exact financial strings.
+  - Added `research_reports` workspace/conversation-scoped durable jobs with queue status, retry count, expiring leases, safe retry/backoff, failure codes, dead-letter timestamps, and private per-attempt export metadata.
+  - Added authenticated workspace-authorized create/list/read/retry/download endpoints. Downloads stream from the private storage adapter and validate the expected workspace/report/attempt key; exports are not returned as public URLs.
+  - Added report worker polling, lease fencing, per-attempt object keys, idempotent retry behavior, cleanup of unpublished attempt artifacts, and OpenTelemetry span/error metadata.
+  - Replaced the previous conversation-to-Markdown report screen with real report creation, job status refresh, retry, and format download controls.
+  - Documented configuration, API routes, export provenance, worker behavior, and unverified production gates.
+- **Important files created or modified:**
+  - `packages/finrag_core/src/finrag_core/reports/{schemas.py,builder.py,exporters.py,__init__.py}`
+  - `packages/finrag_core/src/finrag_core/persistence/models/reports.py`, `persistence/models/__init__.py`, `persistence/reporting.py`
+  - `packages/finrag_core/src/finrag_core/documents/storage.py`
+  - `services/api/migrations/versions/4f2c8a9d1e30_add_research_report_jobs.py`
+  - `services/api/finrag_api/api/v1/reports.py`, `finrag_api/main.py`
+  - `services/worker/finrag_worker/jobs/report_generation.py`, `finrag_worker/main.py`
+  - `apps/web/src/app/reports/page.tsx`, `apps/web/src/lib/api.ts`, `apps/web/src/styles/globals.css`
+  - `packages/finrag_core/tests/test_reports.py`, `services/api/tests/test_reports_api.py`, `services/worker/tests/test_report_generation.py`
+  - `packages/finrag_core/pyproject.toml`, `services/worker/pyproject.toml`, `uv.lock`, `.env.example`
+  - `README.md`, `ARCHITECTURE.md`, `docs/DATABASE_DESIGN.md`, `docs/REPORT_GENERATION.md`, `checkpoints.md`
+- **Architecture decisions taken:**
+  - Reuse persisted research messages, verified evidence, and financial calculation audit records instead of starting another model call in the worker.
+  - Snapshot answer and tool-execution IDs when queueing so a later conversation turn cannot change a queued report or a retry.
+  - Keep report metadata and export bytes separate: PostgreSQL stores workspace-scoped lifecycle/checksum/key metadata; local development storage or configured R2 holds private report bytes.
+  - Use unique object keys by workspace, report ID, attempt number, and export format to prevent a stale worker from overwriting a newer attempt.
+  - Calculations remain auditable evidence records; XLSX formulas are not executable formulas, to preserve exact input strings and prevent spreadsheet injection.
+- **Dependencies added or changed:**
+  - Added `python-docx>=1.1.2` and `reportlab>=4.2` to `finrag-core`; `uv.lock` resolves python-docx 1.2.0 and ReportLab 5.2.0. Existing `openpyxl` is reused for XLSX.
+  - Added worker settings `FINRAG_REPORT_JOB_LEASE_SECONDS` (default 900) and `FINRAG_REPORT_MAX_ATTEMPTS` (default 3) to `.env.example`.
+- **Database migrations added:**
+  - `4f2c8a9d1e30_add_research_report_jobs.py` adds the report job table, source-answer FK, turn execution snapshot, status/attempt constraints, and queue/workspace/lease indexes. Alembic upgrade/check/downgrade ran in the existing SQLite migration test.
+- **Tests and validation executed:**
+  - `uv run --all-packages pytest`: **204 passed, 2 skipped, 4 warnings**. Skipped tests are opt-in live NVIDIA tests. Warnings are existing SQLite/Alembic expression-index reflection warnings.
+  - Report tests cover citation requirement and provenance, PDF/DOCX/XLSX contents, spreadsheet formula-injection protection, API route registration/workspace denial/download key scope/turn snapshot, local storage worker output, stale lease recovery, bounded retry/dead-letter and manual retry.
+  - `uv lock --check`: passed.
+  - `uv run --all-packages ruff check .`: passed.
+  - `uv run --all-packages ruff format --check services packages`: passed (187 files already formatted).
+  - `uv run --all-packages mypy services packages`: passed; no issues in 182 source files.
+  - `uv run --all-packages python -m compileall -q services packages`: passed.
+  - `pnpm lint`: passed.
+  - `pnpm typecheck`: passed.
+  - Targeted Prettier check for changed application files and directly related documentation: passed.
+  - `git diff --check`: passed.
+  - Repository-wide `pnpm format:check`: **failed** on unrelated existing files `docs/PRODUCTION_BLOCKERS.md`, `docs/PRODUCTION_READINESS_AUDIT.md`, and `evaluation_reports/synthetic_golden_bm25.json`; these were not reformatted or changed for this phase.
+- **Lint and type-check results:** Ruff, mypy, ESLint, TypeScript, Python compilation, lock validation, and targeted formatting passed.
+- **Build results:** `pnpm build` compiled the application and generated static pages, but exited nonzero when Next.js standalone tracing could not create package symlinks (`EPERM`) in this Windows environment. A deployable production build is NOT VERIFIED.
+- **Security issues discovered:** No new confirmed credential exposure. Report routes enforce workspace membership and CSRF on mutations; report lookups are workspace-scoped; downloads validate an internally generated workspace/report/attempt object key and return private no-store headers; XLSX strings are protected from formula execution. Live R2 authorization and access-control behavior remain NOT VERIFIED.
+- **Known limitations and unresolved bugs:**
+  - No authorized real annual report, configured PostgreSQL/Qdrant/R2/NVIDIA environment variables, or Docker executable was available. Live report generation, clean live PostgreSQL migration, R2 upload/download, R2 outage handling, and actual document-value/citation comparison are NOT TESTED.
+  - Local report worker tests use SQLite and local private storage; they do not prove PostgreSQL `SKIP LOCKED` concurrency, R2 behavior, Cloudflare deployment, or production worker recovery.
+  - Report types currently classify and label a saved-research export; they do not independently launch type-specific research or synthesize missing sections. A complete new research workflow must be completed and cited before report creation.
+  - Report retention and orphan-object lifecycle across abrupt process termination need deployment policy and live R2 validation.
+  - FINRAG remains not production-ready.
+- **Next phase and prerequisites:** Stop at Phase 6. Provide an authorized real financial report and provision staging PostgreSQL, private R2, and the worker runtime; apply the migration, test concurrent claims/recovery, verify authenticated tenant-isolated downloads and retries, and compare export figures/formulas/page citations against the source before marking live acceptance tested. Do not start Phase 7 until instructed.

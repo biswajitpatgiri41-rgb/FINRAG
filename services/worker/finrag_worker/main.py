@@ -26,6 +26,10 @@ from pydantic import SecretStr
 
 from finrag_worker.jobs.document_indexing import DocumentIndexingWorker
 from finrag_worker.jobs.document_ingestion import DocumentIngestionWorker
+from finrag_worker.jobs.report_generation import (
+    ReportGenerationFailure,
+    ReportGenerationWorker,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +152,12 @@ async def run_worker() -> None:
             vector_batch_size=int(os.environ.get("FINRAG_VECTOR_UPSERT_BATCH_SIZE", "64")),
         )
         indexing_worker = DocumentIndexingWorker(database, indexing_service)
+        report_worker = ReportGenerationWorker(
+            database,
+            document_storage,
+            lease_seconds=int(os.environ.get("FINRAG_REPORT_JOB_LEASE_SECONDS", "900")),
+            max_attempts=int(os.environ.get("FINRAG_REPORT_MAX_ATTEMPTS", "3")),
+        )
         logger.info(
             "FINRAG document worker started (embedding_provider=%s)",
             embedding_provider_name,
@@ -157,7 +167,7 @@ async def run_worker() -> None:
         while True:
             processed = False
             had_failure = False
-            for job_worker in (indexing_worker, worker):
+            for job_worker in (indexing_worker, worker, report_worker):
                 try:
                     processed = await job_worker.run_once() or processed
                 except DocumentIngestionFailure as exc:
@@ -165,6 +175,13 @@ async def run_worker() -> None:
                         "Document extraction job failed (failure_code=%s, cause_type=%s)",
                         exc.failure_code.value,
                         type(exc.__cause__).__name__ if exc.__cause__ is not None else "none",
+                    )
+                    processed = True
+                    had_failure = True
+                except ReportGenerationFailure as exc:
+                    logger.error(
+                        "Report generation job failed (failure_code=%s)",
+                        exc.failure_code,
                     )
                     processed = True
                     had_failure = True

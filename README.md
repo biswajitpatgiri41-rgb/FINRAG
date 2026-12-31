@@ -13,9 +13,11 @@ product:
 See [FINAL_IMPLEMENTATION_REPORT.md](FINAL_IMPLEMENTATION_REPORT.md) for the
 Phase 15 findings and exact validation results.
 
-- The API does not expose a production chat/research/report workflow or mount
-  the retrieval/financial tool registry. Dashboard chat, history, reports and
-  related integrations correctly show unavailable states.
+- Authenticated local research and report-job routes exist, but the complete
+  document-to-answer-to-export workflow has not been verified against live
+  PostgreSQL, Qdrant, NVIDIA, or R2 services. Reports are compiled from saved
+  conversation evidence and deterministic calculation audits; they do not
+  trigger a new model run. See [report generation](docs/REPORT_GENERATION.md).
 - MCP transport and tool discovery were tested with the official Python SDK
   client, but OAuth client registration/consent and production research-service
   composition are not implemented.
@@ -34,7 +36,7 @@ readiness claim.
 - `apps/web` — Next.js dashboard.
 - `services/api` — FastAPI application and session/API layer.
 - `services/mcp` — authenticated FINRAG MCP server.
-- `services/worker` — asynchronous ingestion and indexing jobs.
+- `services/worker` — asynchronous ingestion, indexing, and report-export jobs.
 - `packages/finrag_core` — reusable research, retrieval, financial and evidence services.
 - `packages/contracts` — shared API and MCP contract documentation.
 - `evals` — golden questions and evaluation results.

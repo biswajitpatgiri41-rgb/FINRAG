@@ -17,6 +17,9 @@ constraints support tenant-scoped access and valid records.
   `permissions`, and the `role_permissions` association.
 - **Conversations:** `conversation_sessions`, `chat_messages`,
   `tool_executions`, and `research_artifacts`.
+- **Report generation:** `research_reports` stores workspace/conversation-scoped
+  jobs, bounded retry state, expiring worker leases, and checksummed private
+  export metadata; report bytes remain in local development storage or R2.
 - **Documents:** `documents`, `document_versions`, `document_pages`,
   `document_tables`, `document_chunks`, and `document_processing_jobs`.
 - **Financial data:** `companies`, `financial_periods`,

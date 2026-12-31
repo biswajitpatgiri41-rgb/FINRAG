@@ -19,13 +19,31 @@ from pydantic import SecretStr
 from .errors import DocumentStorageError
 
 STORAGE_KEY_PATTERN = re.compile(
-    r"^(?:[0-9a-f]{32}|workspaces/[0-9a-f]{32}/documents/[0-9a-f]{32})$"
+    r"^(?:[0-9a-f]{32}|workspaces/[0-9a-f]{32}/"
+    r"(?:documents/[0-9a-f]{32}|reports/[0-9a-f]{32}/[1-9][0-9]{0,5}/"
+    r"[0-9a-f]{32}\.(?:pdf|docx|xlsx)))$"
 )
 STORAGE_CHUNK_SIZE = 1024 * 1024
 
 
 def make_workspace_storage_key(workspace_id: UUID, object_id: UUID) -> str:
     return f"workspaces/{workspace_id.hex}/documents/{object_id.hex}"
+
+
+def make_workspace_report_storage_key(
+    workspace_id: UUID,
+    report_id: UUID,
+    report_format: str,
+    attempt_count: int,
+) -> str:
+    if report_format not in {"pdf", "docx", "xlsx"}:
+        raise ValueError("Unsupported report export format")
+    if not 1 <= attempt_count <= 999999:
+        raise ValueError("Invalid report attempt number")
+    return (
+        f"workspaces/{workspace_id.hex}/reports/{report_id.hex}/"
+        f"{attempt_count}/{report_id.hex}.{report_format}"
+    )
 
 
 @dataclass(frozen=True)

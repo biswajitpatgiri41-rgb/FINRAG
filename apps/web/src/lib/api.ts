@@ -193,6 +193,47 @@ export interface ResearchRead {
   verified_citations: EvidenceCitation[];
 }
 
+export type ReportType =
+  | "company_overview"
+  | "annual_performance"
+  | "quarterly_performance"
+  | "ratio_analysis"
+  | "profitability"
+  | "cash_flow"
+  | "balance_sheet"
+  | "peer_comparison"
+  | "earnings_call"
+  | "risk_assessment"
+  | "custom";
+export type ReportFormat = "pdf" | "docx" | "xlsx";
+
+export interface ReportFormatStatus {
+  format: ReportFormat;
+  byte_size: number | null;
+  checksum_sha256: string | null;
+}
+
+export interface ReportRecord {
+  id: string;
+  workspace_id: string;
+  conversation_id: string;
+  title: string;
+  report_type: ReportType;
+  status: "queued" | "running" | "completed" | "failed";
+  requested_formats: ReportFormat[];
+  available_formats: ReportFormatStatus[];
+  attempt_count: number;
+  failure_code: string | null;
+  created_at: string;
+  generated_at: string | null;
+}
+
+export interface ReportList {
+  items: ReportRecord[];
+  limit: number;
+  offset: number;
+}
+
 export interface ModelUsageBucket {
   provider: string;
   model: string;
@@ -753,6 +794,36 @@ export const api = {
       const params = new URLSearchParams({ workspace_id: workspaceId });
       return request<ResearchRead>(`/api/v1/research/${encodeURIComponent(researchId)}?${params}`);
     },
+  },
+  reports: {
+    list: (workspaceId: string, limit = 50, offset = 0) =>
+      request<ReportList>(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports?limit=${limit}&offset=${offset}`,
+      ),
+    create: (
+      workspaceId: string,
+      conversationId: string,
+      options: {
+        title: string;
+        report_type: ReportType;
+        formats: ReportFormat[];
+        custom_focus?: string | null;
+      },
+    ) =>
+      mutation<ReportRecord>(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports`,
+        "POST",
+        { conversation_id: conversationId, options },
+      ),
+    retry: (workspaceId: string, reportId: string) =>
+      mutation<ReportRecord>(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports/${encodeURIComponent(reportId)}/retry`,
+        "POST",
+      ),
+    download: (workspaceId: string, reportId: string, format: ReportFormat) =>
+      requestBlob(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/reports/${encodeURIComponent(reportId)}/download/${format}`,
+      ),
   },
 };
 

@@ -24,6 +24,7 @@ from .identity import (
 )
 from .integrations import MCPAccessCredential, MCPConnection, ModelProviderConfiguration
 from .observability import AuditEvent, EvaluationRun, ModelUsage
+from .reports import ResearchReport
 
 __all__ = [
     "AuditEvent",
@@ -52,6 +53,7 @@ __all__ = [
     "PasswordResetToken",
     "Permission",
     "ResearchArtifact",
+    "ResearchReport",
     "Role",
     "ToolExecution",
     "User",

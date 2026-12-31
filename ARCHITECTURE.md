@@ -7,13 +7,13 @@ FINRAG is the owner of financial document ingestion, evidence storage, retrieval
 ## 2. Runtime components
 
 1. **Web dashboard (`apps/web`)** — document management, research chat, citations, reports and integration settings.
-2. **API (`services/api`)** — health/readiness, authentication, tenant/workspace boundaries, document, provider-health, usage, research, conversation and chat-stream endpoints. Chat streaming uses authenticated Server-Sent Events and invokes the same shared research orchestrator as the non-streaming research route.
+2. **API (`services/api`)** — health/readiness, authentication, tenant/workspace boundaries, document, provider-health, usage, research, conversation, report-job and chat-stream endpoints. Chat streaming uses authenticated Server-Sent Events and invokes the same shared research orchestrator as the non-streaming research route.
 3. **Model gateway (`packages/finrag_core/providers`)** — provider-neutral interface; the initial hosted adapter targets the NVIDIA OpenAI-compatible API. Model identifiers are configuration, not hard-coded assumptions.
 4. **Agent orchestration (`packages/finrag_core/agents`)** — bounded LangGraph workflows for planning, tool selection, evidence analysis and verification.
 5. **Research core (`packages/finrag_core`)** — parsing, chunking, embeddings, BM25, vector retrieval, fusion, reranking, financial calculations, citations, and bounded orchestration services.
 6. **MCP server (`services/mcp`)** — authenticated Streamable HTTP tools exposing the same application services to external MCP clients. The dashboard should call internal services directly rather than call its own public MCP endpoint.
-7. **Worker (`services/worker`)** — asynchronous PDF/OCR/table and CSV/XLSX/DOCX/text extraction, embedding and indexing. It polls transactional PostgreSQL jobs with bounded retries; scheduled evaluation/refresh, stale-running-job lease recovery and Cloudflare Queue publication are not wired. PostgreSQL jobs remain atomic with uploads; a Cloudflare Queue migration needs an outbox/acknowledgement design.
-8. **Persistence** — PostgreSQL for users, sessions, document metadata, jobs and audit records; Qdrant for dense vectors; private local storage for development and Cloudflare R2 for configured production document bytes. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
+7. **Worker (`services/worker`)** — asynchronous PDF/OCR/table and CSV/XLSX/DOCX/text extraction, embedding/indexing, and report export. It polls transactional PostgreSQL jobs with bounded retries and expiring leases; scheduled evaluation/refresh and Cloudflare Queue publication are not wired. PostgreSQL jobs remain atomic with uploads; a Cloudflare Queue migration needs an outbox/acknowledgement design.
+8. **Persistence** — PostgreSQL for users, sessions, documents, conversations, report jobs and audit records; Qdrant for dense vectors; private local storage for development and Cloudflare R2 for configured production document and report bytes. Redis is present only in local infrastructure configuration and is not a verified runtime dependency.
 
 ## 3. Target research flow and current boundary
 
@@ -28,11 +28,16 @@ downloads. A complete real-document-to-answer workflow against live PostgreSQL,
 Qdrant, embeddings, and NVIDIA services remains NOT VERIFIED; local or mocked
 tests do not establish production readiness.
 
-The Reports screen presents persisted completed conversation results and
-exports a Markdown copy with verified citations. There is no separate persisted
-report-artifact API yet. Model settings expose provider health/configuration
-status only; authorized model mutation and MCP credential administration
-require backend APIs that are not currently implemented.
+The Reports screen creates workspace-scoped jobs from saved research
+conversations, polls their status, allows failed-job retries, and downloads
+private PDF, DOCX, and XLSX artifacts through authenticated API routes. The
+shared report builder uses persisted final answers, verified citations, and
+deterministic calculation audit data; it does not rerun an LLM or invent
+missing values. Artifacts are written to the configured document storage
+backend with checksums and private workspace/report/attempt object keys.
+Provider health/configuration status is available; authorized model mutation
+and MCP credential administration require backend APIs that are not currently
+implemented.
 
 ## 4. MCP boundary
 

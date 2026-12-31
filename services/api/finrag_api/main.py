@@ -24,6 +24,7 @@ from finrag_api.api.v1.auth import router as auth_router
 from finrag_api.api.v1.chat import router as chat_router
 from finrag_api.api.v1.documents import router as documents_router
 from finrag_api.api.v1.providers import router as providers_router
+from finrag_api.api.v1.reports import router as reports_router
 from finrag_api.api.v1.research import router as research_router
 from finrag_api.api.v1.usage import router as usage_router
 from finrag_api.core.config import get_settings
@@ -177,6 +178,7 @@ app.add_middleware(
 app.add_middleware(RequestObservabilityMiddleware)
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(research_router, prefix="/api/v1")
+app.include_router(reports_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(providers_router, prefix="/api/v1")
